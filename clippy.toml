@@ -1,2 +1,2 @@
 # Keep clippy's suggestions consistent with the declared MSRV.
-msrv = "1.82.0"
+msrv = "1.100.0"
