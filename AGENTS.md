@@ -58,4 +58,4 @@ docs/
 
 ## MSRV
 
-Rust 1.82.0 (declared in `Cargo.toml`, exercised by the CI `msrv` job).
+Rust 1.100.0 (declared in `Cargo.toml`, exercised by the CI `msrv` job).

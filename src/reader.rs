@@ -205,19 +205,19 @@ pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
             Event::Empty(e) => {
                 let local = e.local_name();
                 let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case(b"Image") {
+                if tag.eq_ignore_ascii_case("Image") {
                     image_count += 1;
                     header.geometry.observe_image(|| image_geometry_attr(&e));
                 }
-                if !tag.eq_ignore_ascii_case(b"FITSKeyword") {
+                if !tag.eq_ignore_ascii_case("FITSKeyword") {
                     record_location(xml, start, end, tag, &mut locations);
                 }
-                if tag.eq_ignore_ascii_case(b"FITSKeyword") {
+                if tag.eq_ignore_ascii_case("FITSKeyword") {
                     if let Some(kw) = parse_keyword(&e)? {
                         header.keywords.push(kw);
                         keyword_spans.push((start, end));
                     }
-                } else if tag.eq_ignore_ascii_case(b"Property") {
+                } else if tag.eq_ignore_ascii_case("Property") {
                     let (id, prop, _) = parse_property(&e)?;
                     if let Some(id) = id {
                         property_spans.push((id.clone(), start, end));
@@ -228,19 +228,19 @@ pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
             Event::Start(e) => {
                 let local = e.local_name();
                 let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case(b"Image") {
+                if tag.eq_ignore_ascii_case("Image") {
                     image_count += 1;
                     header.geometry.observe_image(|| image_geometry_attr(&e));
                 }
-                if !tag.eq_ignore_ascii_case(b"FITSKeyword") {
+                if !tag.eq_ignore_ascii_case("FITSKeyword") {
                     record_location(xml, start, end, tag, &mut locations);
                 }
-                if tag.eq_ignore_ascii_case(b"FITSKeyword") {
+                if tag.eq_ignore_ascii_case("FITSKeyword") {
                     if let Some(kw) = parse_keyword(&e)? {
                         header.keywords.push(kw);
                         keyword_spans.push((start, end));
                     }
-                } else if tag.eq_ignore_ascii_case(b"Property") {
+                } else if tag.eq_ignore_ascii_case("Property") {
                     let (id, prop, has_value_attr) = parse_property(&e)?;
                     open_property = Some(OpenProperty {
                         id,
@@ -253,9 +253,7 @@ pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
             Event::Text(t) => {
                 if let Some(open) = open_property.as_mut() {
                     if !open.has_value_attr {
-                        let text = t
-                            .xml_content(XmlVersion::Implicit1_0)
-                            .map_err(quick_xml::Error::from)?;
+                        let text = t.xml_content(XmlVersion::Implicit1_0);
                         open.prop.value.push_str(&text);
                     }
                 }
@@ -263,22 +261,21 @@ pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
             Event::CData(c) => {
                 if let Some(open) = open_property.as_mut() {
                     if !open.has_value_attr {
-                        let text = c.decode().map_err(quick_xml::Error::from)?;
-                        open.prop.value.push_str(&text);
+                        open.prop.value.push_str(&c);
                     }
                 }
             }
             Event::End(e) => {
                 let local = e.local_name();
                 let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case(b"Property") {
+                if tag.eq_ignore_ascii_case("Property") {
                     if let Some(open) = open_property.take() {
                         if let Some(id) = open.id {
                             property_spans.push((id.clone(), open.span_start, end));
                             header.properties.insert(id, open.prop);
                         }
                     }
-                } else if tag.eq_ignore_ascii_case(b"Image") {
+                } else if tag.eq_ignore_ascii_case("Image") {
                     image_end_start = Some(start);
                 }
             }
@@ -304,7 +301,7 @@ fn record_location(
     xml: &str,
     start: usize,
     end: usize,
-    tag: &[u8],
+    tag: &str,
     locations: &mut Vec<(bool, AttachmentInfo)>,
 ) {
     let Some((value_start, value_end)) =
@@ -319,7 +316,7 @@ fn record_location(
     let Some((offset, size)) = parse_attachment_location(raw) else {
         if raw.starts_with("attachment:") {
             locations.push((
-                tag.eq_ignore_ascii_case(b"Image"),
+                tag.eq_ignore_ascii_case("Image"),
                 AttachmentInfo {
                     location_span: (abs_start, abs_end),
                     offset: usize::MAX,
@@ -330,7 +327,7 @@ fn record_location(
         return;
     };
     locations.push((
-        tag.eq_ignore_ascii_case(b"Image"),
+        tag.eq_ignore_ascii_case("Image"),
         AttachmentInfo {
             location_span: (abs_start, abs_end),
             offset,
@@ -423,9 +420,9 @@ fn parse_keyword(e: &BytesStart) -> Result<Option<FitsKeyword>> {
         let attr = attr?;
         let value = attr.normalized_value(XmlVersion::Implicit1_0)?;
         match attr.key.as_ref() {
-            k if k.eq_ignore_ascii_case(b"name") => name = value.into_owned(),
-            k if k.eq_ignore_ascii_case(b"value") => raw_value = value.into_owned(),
-            k if k.eq_ignore_ascii_case(b"comment") => comment = value.into_owned(),
+            k if k.eq_ignore_ascii_case("name") => name = value.into_owned(),
+            k if k.eq_ignore_ascii_case("value") => raw_value = value.into_owned(),
+            k if k.eq_ignore_ascii_case("comment") => comment = value.into_owned(),
             _ => {}
         }
     }
@@ -457,7 +454,7 @@ fn image_geometry_attr(e: &BytesStart) -> std::result::Result<Option<String>, Ge
     let mut geometry = None;
     for attr in e.attributes() {
         let attr = attr.map_err(|_| GeometryError::Malformed)?;
-        if attr.key.as_ref().eq_ignore_ascii_case(b"geometry") {
+        if attr.key.as_ref().eq_ignore_ascii_case("geometry") {
             if geometry.is_some() {
                 // Same name in different case: quick_xml's duplicate check
                 // is case-sensitive.
@@ -484,14 +481,14 @@ fn parse_property(e: &BytesStart) -> Result<(Option<String>, Property, bool)> {
         let attr = attr?;
         let raw = attr.normalized_value(XmlVersion::Implicit1_0)?;
         match attr.key.as_ref() {
-            k if k.eq_ignore_ascii_case(b"id") => id = Some(raw.into_owned()),
-            k if k.eq_ignore_ascii_case(b"type") => prop.type_ = raw.into_owned(),
-            k if k.eq_ignore_ascii_case(b"value") => {
+            k if k.eq_ignore_ascii_case("id") => id = Some(raw.into_owned()),
+            k if k.eq_ignore_ascii_case("type") => prop.type_ = raw.into_owned(),
+            k if k.eq_ignore_ascii_case("value") => {
                 prop.value = raw.into_owned();
                 has_value_attr = true;
             }
-            k if k.eq_ignore_ascii_case(b"comment") => prop.comment = raw.into_owned(),
-            k if k.eq_ignore_ascii_case(b"format") => prop.format = raw.into_owned(),
+            k if k.eq_ignore_ascii_case("comment") => prop.comment = raw.into_owned(),
+            k if k.eq_ignore_ascii_case("format") => prop.format = raw.into_owned(),
             _ => {}
         }
     }

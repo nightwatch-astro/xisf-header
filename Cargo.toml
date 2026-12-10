@@ -2,7 +2,7 @@
 name = "xisf-header"
 version = "0.4.5"
 edition = "2021"
-rust-version = "1.82.0"
+rust-version = "1.100.0"
 description = "Read and write XISF image-file headers: extract FITS keywords and CRUD the XISF header container. Header-only (never touches pixel data)."
 authors = ["Sjors Robroek <s.robroek@vxsan.com>"]
 license = "MPL-2.0"
@@ -14,9 +14,9 @@ categories = ["parsing", "encoding", "science"]
 publish = true
 
 [dependencies]
-quick-xml = "0.41"
+quick-xml = "0.42"
 serde = { version = "1.0.228", features = ["derive"], optional = true }
-skymath = "0.6.0"
+skymath = "0.7.0"
 thiserror = "2.0.18"
 time = { version = "0.3.41", features = ["parsing", "formatting"] }
 

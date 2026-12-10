@@ -69,7 +69,7 @@ the UTF-8 XML header, and never reads image/pixel data.
   and clear every occurrence of a repeated name with
   [`remove_all`](https://docs.rs/xisf-header/latest/xisf_header/struct.Header.html#method.remove_all).
 - No `unsafe`. Dependencies are pure Rust (no C/sys crates): `quick-xml`,
-  `thiserror`, `time`, and optional `serde`. MSRV 1.82.
+  `thiserror`, `time`, and optional `serde`. MSRV 1.100.
 
 ## Install
 
