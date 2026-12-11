@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0](https://github.com/nightwatch-astro/xisf-header/compare/v0.4.5...v0.5.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** the minimum supported Rust version is now 1.100.
+
+### Features
+
+* **deps:** update rust crates, port to quick-xml 0.42, MSRV 1.100 ([eea0843](https://github.com/nightwatch-astro/xisf-header/commit/eea0843566a94c27f99166cf9a5ae04ade1f350d))
+
 ## [0.4.5](https://github.com/nightwatch-astro/xisf-header/compare/v0.4.4...v0.4.5) (2026-10-19)
 
 
