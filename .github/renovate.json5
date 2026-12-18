@@ -34,7 +34,8 @@
     "enabled": true,
     "labels": [
       "security"
-    ]
+    ],
+    "minimumReleaseAge": null
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -51,7 +52,7 @@
         "minor",
         "patch"
       ],
-      "matchCurrentVersion": "!/^0/",
+      "matchCurrentVersion": "!/^v?0/",
       "automerge": true
     },
     {
@@ -89,14 +90,18 @@
       ]
     },
     {
-      "description": "Major updates open their own PR and carry a label",
+      "description": "Major updates wait for approval on the Dependency Dashboard, then open their own PR and carry a label",
       "matchUpdateTypes": [
         "major"
       ],
+      "dependencyDashboardApproval": true,
       "labels": [
         "dependencies",
         "major"
       ]
     }
-  ]
+  ],
+  "pre-commit": {
+    "enabled": true
+  }
 }
