@@ -2,6 +2,9 @@
 # Install with:  pre-commit install && pre-commit install --hook-type pre-push
 minimum_pre_commit_version: "3.0.0"
 
+# The CLA bot writes signatures/cla.json without a final newline.
+exclude: '^signatures/'
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
