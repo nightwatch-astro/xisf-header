@@ -1,5 +1,5 @@
 lanes:
-  lint: {tier: pr}
+  lint: {tier: pr, events: [pull_request]}
   # Heavy: build, test and rustdoc.
   rust:
     class: heavy
