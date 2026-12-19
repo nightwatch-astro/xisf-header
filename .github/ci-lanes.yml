@@ -1,5 +1,5 @@
 lanes:
-  lint: {}
+  lint: {tier: pr}
   # Heavy: build, test and rustdoc.
   rust:
     class: heavy
