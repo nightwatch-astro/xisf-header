@@ -6,6 +6,11 @@ lanes:
     jobs: 1
   msrv: {}
   publish-check: {}
+  # The heavy tier: release verification on a pool runner. No paths: a heavy lane takes none.
+  heavy:
+    tier: heavy
+    class: heavy
+    jobs: 1
   # Hosted only: these audits gain nothing from the pool.
   supply-chain:
     class: hosted
