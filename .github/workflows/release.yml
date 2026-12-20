@@ -28,8 +28,8 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Stays local: publishing to crates.io is not in a shared block. It runs only when merging
-  # the release PR cut a release.
+  # The publish job stays in this workflow to keep the crates.io trusted-publisher binding
+  # (release.yml, environment release). It runs only when merging the release PR cut a release.
   publish:
     name: Publish to crates.io
     needs: release-please
@@ -45,27 +45,14 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }} # build the released tag, not the branch tip
           persist-credentials: false
-      # Keeps re-runs and bootstrap releases green: publishing is skipped when
-      # this version is already on crates.io.
-      - name: Check whether this version is already published
-        id: check
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          echo "version=${version}"
-          if curl -fsS -H "user-agent: xisf-header release workflow (github.com/nightwatch-astro/xisf-header)" \
-            "https://crates.io/api/v1/crates/xisf-header/${version}" > /dev/null; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: steps.check.outputs.published == 'false'
         with:
           toolchain: stable
-      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-        id: auth
-        if: steps.check.outputs.published == 'false'
-      - run: cargo publish
-        if: steps.check.outputs.published == 'false'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      # The shared composite checks the tag against the families file, skips a version crates.io already
+      # has (so re-runs and bootstrap releases stay green), checks that this job runs in environment
+      # release, exchanges this workflow's OIDC identity for a short-lived token and runs cargo publish
+      # --locked. The trusted publisher keeps naming this file and environment release.
+      - uses: srobroek/ci-workflows/actions/publish-crates@0e0560699f989b85fa5bd0461024d4dbd098aba5 # v1.7.0
+        with:
+          tag: ${{ needs.release-please.outputs.tag_name }}
+          environment: release
