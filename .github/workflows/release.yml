@@ -28,8 +28,8 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Stays local: publishing to crates.io is not in a shared block. It runs only when merging
-  # the release PR cut a release.
+  # The publish job stays in this workflow to keep the crates.io trusted-publisher binding
+  # (release.yml, environment release). It runs only when merging the release PR cut a release.
   publish:
     name: Publish to crates.io
     needs: release-please

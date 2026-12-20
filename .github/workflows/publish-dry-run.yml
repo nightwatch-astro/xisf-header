@@ -5,7 +5,7 @@
 # - On a release PR the version is new, so cargo packages and verifies the crate.
 # - On another PR crates.io already has the version, so the plan skips it with a notice and the
 #   guard, channel and plan steps still run.
-# The job stays on ubuntu-latest: publish-crates refuses any other runner.
+# The job uses ubuntu-latest because publish-crates requires a GitHub-hosted Linux runner.
 name: publish-dry-run
 
 on:
