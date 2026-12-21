@@ -129,14 +129,15 @@ proptest! {
         prop_assert_eq!(parsed.get_i64("VALUE").unwrap(), Some(n));
     }
 
-    /// Invariant: `Fixed(x, p)` reads back within half a unit of the last printed digit.
+    /// Invariant: `Fixed(x, p)` reads back within half a unit of the last printed digit, plus one
+    /// float rounding step of `x`.
     #[test]
     fn fixed_value_is_within_rounding_error(x in -1.0e6..1.0e6_f64, precision in 0usize..8) {
         let mut h = Header::new();
         h.set("VALUE", Fixed(x, precision)).unwrap();
         let read = h.get_f64("VALUE").unwrap().unwrap();
         let half_unit = 0.5 * 10f64.powi(-i32::try_from(precision).unwrap());
-        prop_assert!((read - x).abs() <= half_unit * (1.0 + 1e-9), "{x} -> {read}");
+        prop_assert!((read - x).abs() <= half_unit + x.abs() * f64::EPSILON, "{x} -> {read}");
     }
 
     /// Known answer: a native `W:H:C` geometry attribute reads as dimensions `[W, H]` and `C` channels.
