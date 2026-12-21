@@ -32,8 +32,16 @@ all = { level = "warn", priority = -1 }
 serde = ["dep:serde", "time/serde"]
 
 [dev-dependencies]
+# Fuzz harnesses (tests/fuzz_parse.rs): plain `cargo test` replays a bounded run; `cargo bolero test` fuzzes.
+bolero = "0.13.7"
+# Benchmarks (benches/xisf-header.rs).
+divan = "0.1.16"
 proptest = "1.9.0"
 serde_json = "1.0.150"
+
+[[bench]]
+name = "xisf-header"
+harness = false
 
 [package.metadata.docs.rs]
 all-features = true
