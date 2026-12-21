@@ -11,11 +11,6 @@ on:
     branches: [main]
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
     # labeled: the ci:heavy label starts a run that includes the heavy tier.
-    # A body edit or a label other than ci:heavy starts a run that skips every job (the `if` on plan
-    # and ci-gate), so it neither reruns CI nor cancels the run for the head, and the head's
-    # ci-gate verdict stays the one the real run gave. A title or base edit, new code, a reopen and
-    # a draft turned ready still run in full, because pr-title and the draft check need a verdict
-    # in the same run as ci-gate. A release PR always runs in full: rc-gate reads its newest CI run.
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
   # The merge queue runs CI on each entry; ci-gate is the required check there too.
   merge_group:
@@ -23,21 +18,14 @@ on:
 
 permissions: {}
 
-# Only new commits (opened, synchronize, reopened) cancel the PR's older run. A title or base edit,
-# a label or ready_for_review waits for the running attempt instead of killing a code check that is
-# still valid, and still runs afterwards so pr-title, the draft check and ci:heavy see it. A skipped
-# run (see `on`) has a group of its own, so it cannot queue behind or replace the run for the head.
-# Runs on main and in the merge queue are never cancelled.
+# A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action) }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
-  # Skipped, with everything after it, on a body edit or a label that changes nothing CI checks.
-  # A release PR is the release App's PR on a release-please--* branch, as plan.yml reads it.
   plan:
-    if: ${{ !(github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
     uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
@@ -264,7 +252,7 @@ jobs:
       contents: read
 
   ci-gate:
-    if: ${{ always() && !(github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
+    if: ${{ always() }}
     needs: [plan, lint, rust, rust-default, warnings, docs, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
