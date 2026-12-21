@@ -20,6 +20,8 @@ repos:
       - id: detect-private-key
         stages: [pre-push]
 
+  # Developer hooks. They run at pre-push, not pre-commit: the shared lint job in CI runs prek at
+  # the pre-commit stage and owns fmt and clippy itself, so these would only run them a second time.
   - repo: local
     hooks:
       - id: cargo-fmt
@@ -28,9 +30,11 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+        stages: [pre-push]
       - id: cargo-clippy
         name: cargo clippy
         entry: cargo clippy --all-targets --all-features -- -D warnings
         language: system
         types: [rust]
         pass_filenames: false
+        stages: [pre-push]
