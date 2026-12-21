@@ -1,22 +1,19 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
   # Tests and strict rustdoc. This is one crate, so a source change selects all of it. A path that
-  # is not named below selects it too (Cargo files, build.rs, .cargo/config.toml, fixtures, test
-  # data, files an include_str! or doc include reads, anything new). The excluded paths are the
-  # known non-inputs. README.md and docs/guide.md compile into the rustdoc and its doctests
-  # (src/lib.rs include_str!), so they are included again after the Markdown exclusion. The CI files
-  # that change this lane's jobs select it too. The merge queue runs every lane (force below).
+  # is not named below selects it too: Cargo files, build.rs, .cargo/config.toml, .config/nextest.toml,
+  # fixtures, test data, files an include_str! or doc include reads, anything new. The list names
+  # exact non-input files only, never a whole directory, so an unknown file runs the lane. The last
+  # glob that matches a path decides. Markdown is excluded, then README.md and docs/guide.md are
+  # included again: src/lib.rs include_str!s both into the rustdoc and its doctests. The CI files
+  # that change this lane's jobs are not excluded, so they select it too. The merge queue runs every
+  # lane (force below).
   rust: &rust
     paths:
       - "**"
       - "!**/*.md"
       - "README.md"
       - "docs/guide.md"
-      - "!.github/**"
-      - ".github/ci-lanes.yml"
-      - ".github/workflows/ci.yml"
-      - "!specs/**"
-      - "!signatures/**"
       - "!LICENSE"
       - "!.gitattributes"
       - "!.gitignore"
@@ -24,6 +21,16 @@ lanes:
       - "!.cargo/mutants.toml"
       - "!release-please-config.json"
       - "!.release-please-manifest.json"
+      - "!signatures/cla.json"
+      - "!.github/release-families.yml"
+      - "!.github/renovate.json5"
+      - "!.github/workflows/codeql.yml"
+      - "!.github/workflows/codspeed.yml"
+      - "!.github/workflows/heavy.yml"
+      - "!.github/workflows/nightly.yml"
+      - "!.github/workflows/publish-dry-run.yml"
+      - "!.github/workflows/rc-gate.yml"
+      - "!.github/workflows/release.yml"
   docs: *rust
   # The default-feature test run. A PR runs the all-features one, which covers every test; this run
   # is the queue's check that the crate still builds and passes without serde.
