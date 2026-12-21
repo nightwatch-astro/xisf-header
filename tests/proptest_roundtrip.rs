@@ -9,6 +9,7 @@ use proptest::prelude::*;
 use xisf_header::{Fixed, Header, Literal, StructuralHints};
 
 mod common;
+use common::pinned_proptest;
 
 /// Valid keyword names: 1–8 ASCII alphanumerics, `-`, or `_`. Excludes the
 /// FITS commentary keywords (`HISTORY`/`COMMENT`): those are always
@@ -95,7 +96,7 @@ fn build_header(
 
 proptest! {
     // 48 cases keep this property under the 100 ms unit-test budget.
-    #![proptest_config(ProptestConfig::with_cases(48))]
+    #![proptest_config(pinned_proptest(48))]
 
     #[test]
     fn arbitrary_headers_round_trip(
@@ -149,6 +150,8 @@ fn f64_edge_values_read_back_bit_identical() {
 }
 
 proptest! {
+    #![proptest_config(pinned_proptest(64))]
+
     /// Invariant: a finite `f64` written with the default formatting reads back bit-identical
     /// (`-0.0` and `+0.0` differ).
     #[test]

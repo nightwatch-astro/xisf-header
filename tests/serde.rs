@@ -44,6 +44,13 @@ fn header_round_trips_through_json() {
     assert_eq!(from_container.image_geometry(), None);
 }
 
+/// Compile-time guard: both public serde impls exist on `StructuralHints`.
+#[test]
+fn structural_hints_implements_serialize_and_deserialize_owned() {
+    fn assert_serde<T: serde::Serialize + serde::de::DeserializeOwned>() {}
+    assert_serde::<StructuralHints>();
+}
+
 #[test]
 fn property_type_field_serializes_as_type() {
     let p = Property::new("Float32", "0.135");

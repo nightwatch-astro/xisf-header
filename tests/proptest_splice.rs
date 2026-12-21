@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{attachment_data, mk_xisf};
+use common::{attachment_data, mk_xisf, pinned_proptest};
 use proptest::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use xisf_header::Header;
@@ -21,8 +21,15 @@ fn scratch_path() -> std::path::PathBuf {
     ))
 }
 
+/// Odd siblings use single quotes and reordered attributes: a different spelling from the
+/// `name value comment` double-quoted one `render_keyword` emits, so re-rendering one is visible.
+/// `K0` is the edited keyword and stays canonical.
 fn keyword_xml(i: usize, value: &str) -> String {
-    format!(r#"<FITSKeyword name="K{i}" value="{value}" comment="c{i}"/>"#)
+    if i % 2 == 1 {
+        format!("<FITSKeyword comment='c{i}' value='{value}' name='K{i}'/>")
+    } else {
+        format!(r#"<FITSKeyword name="K{i}" value="{value}" comment="c{i}"/>"#)
+    }
 }
 
 fn keywords_xml(values: &[String]) -> String {
@@ -35,13 +42,14 @@ fn keywords_xml(values: &[String]) -> String {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(16))]
+    #![proptest_config(pinned_proptest(16))]
 
     /// Invariant: a no-op `update_file` reproduces the file byte for byte, and a growing edit
-    /// leaves the attached data block and the XML bytes of every other keyword untouched, in order.
+    /// leaves the attached data block and the original XML bytes of every other keyword, including
+    /// noncanonically spelled ones, untouched and in order.
     #[test]
     fn update_file_preserves_data_and_other_keywords(
-        values in proptest::collection::vec("[0-9]{1,6}", 1..20),
+        values in proptest::collection::vec("[0-9]{1,6}", 2..20),
         data in proptest::collection::vec(any::<u8>(), 1..256),
         new_value in "[a-z]{0,200}",
     ) {
