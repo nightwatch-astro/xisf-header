@@ -1,7 +1,7 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
-# This is a public repository: every job runs on ubuntu-latest. ci-gate is the one check a ruleset
-# should require.
+# This is a public repository: every job runs on ubuntu-latest (runner routing is best-effort and
+# lives in the callers, not in a selector). ci-gate is the one check a ruleset should require.
 name: CI
 
 on:
@@ -36,7 +36,7 @@ jobs:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       # A release PR that changes only release files still builds and tests. MSRV and the package
       # check run in the merge queue, and the heavy tier packages the release.
-      release-pr-lanes: '["lint","rust"]'
+      release-pr-lanes: '["lint","rust","docs"]'
 
   lint:
     needs: plan
@@ -49,19 +49,47 @@ jobs:
       # The one owner of fmt and clippy in CI: clippy --all-targets --all-features -D warnings.
       clippy-features: all
 
-  # The jobs below stay local: the shared test.yml runs nextest with --locked, and no block
-  # covers a build with a pinned older toolchain or a publish dry run.
+  # Tests: one nextest run (JUnit summary, slowest tests listed) plus the doctests. A PR and the
+  # queue run every feature, so the common tests run once, with serde, and the serde tests run
+  # with it enabled. The queue adds the default-feature run below.
   rust:
-    name: test · docs
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      features: all-features
+      doctests: true
+      setup: '{"tools": "rust@stable", "install": "none"}'
+
+  # The crate without serde, which the all-features run above does not build. Queue only.
+  rust-default:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['rust-default'] }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      name: default
+      setup: '{"tools": "rust@stable", "install": "none"}'
+
+  # The jobs below stay local: no shared block runs rustdoc with warnings denied, builds with a
+  # pinned older toolchain, or does a publish dry run.
+  docs:
+    name: rustdoc
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).docs }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: "-D warnings"
+      # API docs must build without warnings (missing docs, broken links).
+      RUSTDOCFLAGS: "-D warnings"
       # No incremental artifacts.
       CARGO_INCREMENTAL: "0"
     steps:
@@ -80,23 +108,8 @@ jobs:
         with:
           install: none
 
-      - name: Build
-        run: cargo build --all-targets --verbose
-
-      - name: Test
-        run: cargo test --all-targets --verbose
-
-      - name: Test (serde)
-        run: cargo test --all-targets --features serde --verbose
-
-      - name: Doc tests
-        run: cargo test --doc --features serde --verbose
-
-      # API docs must build without warnings (missing docs, broken links).
       - name: Rustdoc
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --no-deps --all-features
+        run: cargo doc --no-deps --all-features --locked
 
   msrv:
     name: MSRV (1.100.0)
@@ -197,7 +210,7 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, lint, rust, rust-default, docs, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:

@@ -1,9 +1,9 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Build, test and strict rustdoc. This is one crate, so a source change selects all of it. README.md and
+  # Tests and strict rustdoc. This is one crate, so a source change selects all of it. README.md and
   # docs/guide.md compile into the rustdoc and its doctests (src/lib.rs include_str!). A change to
   # CI files runs it too. The merge queue runs every lane (force below).
-  rust:
+  rust: &rust
     paths:
       - "src/**"
       - "tests/**"
@@ -19,6 +19,11 @@ lanes:
       - "docs/guide.md"
       - ".github/ci-lanes.yml"
       - ".github/workflows/ci.yml"
+  docs: *rust
+  # The default-feature test run. A PR runs the all-features one, which covers every test; this run
+  # is the queue's check that the crate still builds and passes without serde.
+  rust-default:
+    tier: queue
   # The queue checks the MSRV build and the crates.io package. A release-path PR still runs the
   # publish dry run (publish-dry-run.yml), and the heavy tier packages the release.
   msrv:
