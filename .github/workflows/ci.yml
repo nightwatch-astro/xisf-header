@@ -34,9 +34,10 @@ jobs:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # A release PR that changes only release files still builds and tests. MSRV and the package
-      # check run in the merge queue, and the heavy tier packages the release.
-      release-pr-lanes: '["lint","rust","docs"]'
+      # A release PR that changes only release files still builds, tests and scans the supply
+      # chain (a changelog- or manifest-only release PR included). MSRV and the package check run
+      # in the merge queue, and the heavy tier packages and MSRV-checks the release head.
+      release-pr-lanes: '["lint","rust","docs","supply-chain"]'
 
   lint:
     needs: plan
