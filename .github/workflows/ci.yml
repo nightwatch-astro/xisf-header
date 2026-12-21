@@ -34,8 +34,9 @@ jobs:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The old workflow tested every release PR, so keep the local jobs on them.
-      release-pr-lanes: '["lint","rust","msrv","publish-check"]'
+      # A release PR that changes only release files still builds and tests. MSRV and the package
+      # check run in the merge queue, and the heavy tier packages the release.
+      release-pr-lanes: '["lint","rust"]'
 
   lint:
     needs: plan
