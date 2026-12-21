@@ -1,8 +1,9 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
-# every feature, locked dependencies, and a packaging check, and a failure blocks the release.
+# both complete feature configurations (default and all features), locked dependencies, and a
+# packaging check, and a failure blocks the release. The full suite runs here, unfiltered.
 name: heavy
 
 on:
@@ -37,10 +38,16 @@ jobs:
         with:
           install: none
 
+      - name: Test (default features, locked)
+        run: cargo test --all-targets --locked
+
+      - name: Doc tests (default features)
+        run: cargo test --doc --locked
+
       - name: Test (all features, locked)
         run: cargo test --all-targets --all-features --locked
 
-      - name: Doc tests
+      - name: Doc tests (all features)
         run: cargo test --doc --all-features --locked
 
       - name: Package
