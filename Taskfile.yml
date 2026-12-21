@@ -1,0 +1,52 @@
+# xisf-header task runner. Run `task` to list tasks.
+version: '3.55'
+
+tasks:
+  default:
+    desc: Show the available recipes.
+    cmds:
+      - cmd: task --list
+        silent: true
+
+  build:
+    desc: Compile the crate and all targets.
+    cmds:
+      - cargo build --all-targets
+
+  test:
+    desc: Run the full test suite (unit, integration, and doc tests; both feature sets).
+    cmds:
+      - cargo test --all-targets
+      - cargo test --all-targets --features serde
+      - cargo test --doc --features serde
+
+  lint:
+    desc: 'Lint: clippy (warnings as errors) + rustfmt check.'
+    cmds:
+      - cargo clippy --all-targets --all-features -- -D warnings
+      - cargo fmt --all --check
+
+  fmt:
+    desc: Auto-format the source tree.
+    cmds:
+      - cargo fmt --all
+
+  dev:
+    desc: Watch-and-test loop (requires cargo-watch).
+    cmds:
+      - cargo watch -x "test --all-targets"
+
+  doc:
+    desc: 'Build the API docs (strict: warnings are errors, as in CI).'
+    cmds:
+      - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --open
+
+  publish-check:
+    desc: Dry-run the crates.io package to confirm it is publishable.
+    cmds:
+      - cargo publish --dry-run
+
+  clean:
+    desc: Remove build artifacts.
+    cmds:
+      - cargo clean

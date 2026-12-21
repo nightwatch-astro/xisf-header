@@ -37,11 +37,11 @@ docs/
 
 ## Commands
 
-- Build: `just build` (or `cargo build --all-targets`)
-- Test: `just test` (or `cargo test`)
-- Lint: `just lint` (clippy `-D warnings` + `cargo fmt --check`)
-- Format: `just fmt`
-- Publish check: `just publish-check` (`cargo publish --dry-run`)
+- Build: `task build` (or `cargo build --all-targets`)
+- Test: `task test` (or `cargo test`)
+- Lint: `task lint` (clippy `-D warnings` + `cargo fmt --check`)
+- Format: `task fmt`
+- Publish check: `task publish-check` (`cargo publish --dry-run`)
 
 ## Conventions
 
