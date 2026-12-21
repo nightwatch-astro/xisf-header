@@ -309,6 +309,18 @@ mod tests {
     }
 
     #[test]
+    fn into_value_kind_selection() {
+        assert_eq!("s".into_value(), Value::Str("s".to_owned()));
+        assert_eq!(String::from("s").into_value(), Value::Str("s".to_owned()));
+        assert_eq!(100_i64.into_value(), Value::Literal("100".to_owned()));
+        assert_eq!(2_u32.into_value(), Value::Literal("2".to_owned()));
+        assert_eq!(true.into_value(), Value::Literal("T".to_owned()));
+        assert_eq!(false.into_value(), Value::Literal("F".to_owned()));
+        let v = Value::Literal("x".to_owned());
+        assert_eq!(v.clone().into_value(), v);
+    }
+
+    #[test]
     fn f64_formatting_is_normalized() {
         assert_eq!(300.0.into_value(), Value::Literal("300.0".to_owned()));
         assert_eq!(0.5.into_value(), Value::Literal("0.5".to_owned()));

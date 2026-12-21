@@ -62,3 +62,14 @@ impl<'a> From<(&'a str, usize)> for Key<'a> {
         Key::Nth(name, n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_of_both_variants() {
+        assert_eq!(Key::Name("GAIN").name(), "GAIN");
+        assert_eq!(Key::Nth("HISTORY", 2).name(), "HISTORY");
+    }
+}
