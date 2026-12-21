@@ -6,15 +6,14 @@ lanes:
   # exact non-input files only, never a whole directory, so an unknown file runs the lane. The last
   # glob that matches a path decides. Markdown is excluded, then README.md and docs/guide.md are
   # included again: src/lib.rs include_str!s both into the rustdoc and its doctests. The CI files
-  # that change this lane's jobs are not excluded, so they select it too. The merge queue runs every
-  # lane (force below).
+  # that change this lane's jobs are not excluded, so they select it too. LICENSE is not excluded: it
+  # ships in the crate package (Cargo.toml has no include list). The merge queue runs every lane (force below).
   rust: &rust
     paths:
       - "**"
       - "!**/*.md"
       - "README.md"
       - "docs/guide.md"
-      - "!LICENSE"
       - "!.gitattributes"
       - "!.gitignore"
       - "!.pre-commit-config.yaml"
@@ -26,6 +25,7 @@ lanes:
       - "!.github/renovate.json5"
       - "!.github/workflows/codeql.yml"
       - "!.github/workflows/codspeed.yml"
+      - "!.github/workflows/fuzz-head.yml"
       - "!.github/workflows/heavy.yml"
       - "!.github/workflows/nightly.yml"
       - "!.github/workflows/publish-dry-run.yml"
