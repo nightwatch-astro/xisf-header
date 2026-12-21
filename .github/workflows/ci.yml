@@ -51,10 +51,10 @@ jobs:
   # queue run every feature, so the common tests run once, with serde, and the serde tests run
   # with it enabled. The queue adds the default-feature run below.
   #
-  # tests/fuzz_parse.rs holds the Bolero harnesses (the tests named fuzz_*). A pull request never
-  # runs them, release PRs and ci:heavy PRs included. Every other run does: the merge queue, a
-  # push, a dispatch and the nightly heavy run. The replay_* tests are fixed inputs, not fuzzing,
-  # and run everywhere.
+  # tests/fuzz_parse.rs holds the Bolero harnesses. A pull request never runs that binary, release
+  # PRs and ci:heavy PRs included (not binary(fuzz_parse)). Every other run does: the merge queue,
+  # a push, a dispatch and the nightly heavy run. The fixed replays are in tests/replay_parse.rs, a
+  # separate binary, and run everywhere.
   rust:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
@@ -65,11 +65,11 @@ jobs:
       runner: nextest
       features: all-features
       doctests: true
-      args: ${{ github.event_name == 'pull_request' && '-E "not test(/^fuzz_/)"' || '' }}
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
       setup: '{"tools": "rust@stable", "install": "none"}'
 
-  # The crate without serde, which the all-features run above does not build. Queue only. It leaves
-  # out the fuzz_* harnesses on a pull request like the run above.
+  # The crate without serde, which the all-features run above does not build. Queue only, with its
+  # own doctests. It leaves out the fuzz_parse binary on a pull request like the run above.
   rust-default:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['rust-default'] }}
@@ -79,7 +79,8 @@ jobs:
     with:
       runner: nextest
       name: default
-      args: ${{ github.event_name == 'pull_request' && '-E "not test(/^fuzz_/)"' || '' }}
+      doctests: true
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
       setup: '{"tools": "rust@stable", "install": "none"}'
 
   # The queue builds every target, with and without serde, with warnings denied. The old queue test

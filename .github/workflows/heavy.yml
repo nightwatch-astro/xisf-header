@@ -6,7 +6,7 @@
 # packaging check, and what the path-selected pull request lanes cover (fmt, clippy, strict
 # rustdoc, the MSRV build), so a nightly or release run loses none of them. A failure blocks the
 # release. The full suite runs here, unfiltered, except on a pull request: tests/fuzz_parse.rs
-# holds the Bolero harnesses (the tests named fuzz_*), and a pull request never runs them.
+# holds the Bolero harnesses, and a pull request never runs that binary.
 # Dispatch and the nightly schedule run every test.
 #
 # A release PR still certifies the harnesses on the exact head: exact-head-fuzz waits for the
@@ -68,16 +68,16 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --no-deps --all-features --locked
 
-      # tests/fuzz_parse.rs holds the Bolero harnesses (the tests named fuzz_*). A pull request
-      # never runs them, release PRs and ci:heavy PRs included: it uses the nextest filter the
-      # Linux test job uses, so the harnesses never start. cargo test -- --skip would still launch
-      # the binary. The replay_* tests are fixed inputs and run everywhere.
+      # tests/fuzz_parse.rs holds the Bolero harnesses. A pull request never runs that binary,
+      # release PRs and ci:heavy PRs included: the nextest filter leaves the whole binary out.
+      # cargo test -- --skip would still launch it. The fixed replays are in tests/replay_parse.rs,
+      # a separate binary, and run everywhere.
       - name: Test (default features, locked)
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            cargo nextest run --profile ci --locked -E 'not test(/^fuzz_/)'
+            cargo nextest run --profile ci --locked -E 'not binary(fuzz_parse)'
           else
             cargo nextest run --profile ci --locked
           fi
@@ -91,7 +91,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            cargo nextest run --profile ci --locked --all-features -E 'not test(/^fuzz_/)'
+            cargo nextest run --profile ci --locked --all-features -E 'not binary(fuzz_parse)'
           else
             cargo nextest run --profile ci --locked --all-features
           fi

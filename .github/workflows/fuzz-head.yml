@@ -55,5 +55,8 @@ jobs:
           install: none
           cargo-tools: cargo-nextest
 
-      - name: Fuzz
+      - name: Fuzz (all features)
         run: cargo nextest run --profile ci --locked --all-features -E 'binary(fuzz_parse)'
+
+      - name: Fuzz (default features)
+        run: cargo nextest run --profile ci --locked -E 'binary(fuzz_parse)'
