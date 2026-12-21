@@ -6,7 +6,9 @@
 //! serialization and parsing unchanged.
 
 use proptest::prelude::*;
-use xisf_header::{Header, Literal, StructuralHints};
+use xisf_header::{Fixed, Header, Literal, StructuralHints};
+
+mod common;
 
 /// Valid keyword names: 1–8 ASCII alphanumerics, `-`, or `_`. Excludes the
 /// FITS commentary keywords (`HISTORY`/`COMMENT`): those are always
@@ -102,5 +104,45 @@ proptest! {
 
         let header_only = Header::parse(&h.to_header_bytes(&hints)).unwrap();
         prop_assert_eq!(&header_only, &h);
+    }
+}
+
+proptest! {
+    /// Invariant: a finite `f64` written with the default formatting reads back bit-identical.
+    #[test]
+    fn f64_value_reads_back_identically(x in any::<f64>().prop_filter("finite", |x| x.is_finite())) {
+        let mut h = Header::new();
+        h.set("VALUE", x).unwrap();
+        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
+        prop_assert_eq!(parsed.get_f64("VALUE").unwrap(), Some(x));
+    }
+
+    /// Invariant: every `i64` survives write, parse and the lenient integer read unchanged.
+    #[test]
+    fn i64_value_reads_back_identically(n in any::<i64>()) {
+        let mut h = Header::new();
+        h.set("VALUE", n).unwrap();
+        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
+        prop_assert_eq!(parsed.get_i64("VALUE").unwrap(), Some(n));
+    }
+
+    /// Invariant: `Fixed(x, p)` reads back within half a unit of the last printed digit.
+    #[test]
+    fn fixed_value_is_within_rounding_error(x in -1.0e6..1.0e6_f64, precision in 0usize..8) {
+        let mut h = Header::new();
+        h.set("VALUE", Fixed(x, precision)).unwrap();
+        let read = h.get_f64("VALUE").unwrap().unwrap();
+        let half_unit = 0.5 * 10f64.powi(-i32::try_from(precision).unwrap());
+        prop_assert!((read - x).abs() <= half_unit * (1.0 + 1e-9), "{x} -> {read}");
+    }
+
+    /// Known answer: a native `W:H:C` geometry attribute reads as dimensions `[W, H]` and `C` channels.
+    #[test]
+    fn image_geometry_reads_native_attribute(w in 1u32..100_000, h in 1u32..100_000, c in 1u32..8) {
+        let xml = format!(r#"<xisf><Image geometry="{w}:{h}:{c}" location="attachment:0:0"/></xisf>"#);
+        let header = Header::parse(&common::wrap_container(&xml)).unwrap();
+        let geometry = header.image_geometry().unwrap().unwrap();
+        prop_assert_eq!(geometry.dimensions(), &[w, h][..]);
+        prop_assert_eq!(geometry.channels(), c);
     }
 }
