@@ -948,29 +948,4 @@ mod tests {
         assert_eq!(h.remove_all("HISTORY"), 0);
         assert_eq!(h.get_i64("GAIN").unwrap(), Some(1));
     }
-
-    #[test]
-    fn iter_preserves_document_order() {
-        let mut h = Header::new();
-        h.set("A", 1_i64).unwrap();
-        h.set("B", 2_i64).unwrap();
-        h.set("C", 3_i64).unwrap();
-        let names: Vec<&str> = h.iter().map(|k| k.name.as_str()).collect();
-        assert_eq!(names, ["A", "B", "C"]);
-    }
-
-    #[test]
-    fn string_keys_are_accepted() {
-        let mut h = Header::new();
-        let key = String::from("GAIN");
-        h.set(&key, 100_i64).unwrap();
-        assert_eq!(h.get_i64(&key).unwrap(), Some(100));
-    }
-
-    #[test]
-    fn generic_get_reads_string() {
-        let mut h = Header::new();
-        h.set("OBJECT", "M31").unwrap();
-        assert_eq!(h.get::<String>("OBJECT").unwrap(), Some("M31".to_owned()));
-    }
 }

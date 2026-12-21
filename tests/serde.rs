@@ -34,6 +34,14 @@ fn header_round_trips_through_json() {
         back.properties()["Instrument:Telescope:FocalLength"].type_,
         "Float32"
     );
+
+    // A header parsed from a container serializes without its native geometry.
+    let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
+    assert!(parsed.image_geometry().is_some());
+    let from_container: Header =
+        serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
+    assert_eq!(from_container, h);
+    assert_eq!(from_container.image_geometry(), None);
 }
 
 #[test]
@@ -41,25 +49,4 @@ fn property_type_field_serializes_as_type() {
     let p = Property::new("Float32", "0.135");
     let json = serde_json::to_string(&p).unwrap();
     assert!(json.contains(r#""type":"Float32""#), "{json}");
-}
-
-#[test]
-fn structural_hints_round_trip_through_json() {
-    let hints = StructuralHints::default();
-    let json = serde_json::to_string(&hints).unwrap();
-    let back: StructuralHints = serde_json::from_str(&json).unwrap();
-    assert_eq!(back, hints);
-}
-
-#[test]
-fn serialized_header_survives_container_round_trip_too() {
-    let h = sample();
-    let container = h.to_header_bytes(&StructuralHints::default());
-    let parsed = Header::parse(&container).unwrap();
-    assert!(parsed.image_geometry().is_some());
-    let json = serde_json::to_string(&parsed).unwrap();
-    let back: Header = serde_json::from_str(&json).unwrap();
-    assert_eq!(back, h);
-    // The container's geometry is not part of the serialized header.
-    assert_eq!(back.image_geometry(), None);
 }

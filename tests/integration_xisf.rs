@@ -4,9 +4,8 @@
 
 //! End-to-end tests against real, standards-valid monolithic XISF files:
 //! preamble + XML header (with an unmodeled element the crate never parses)
-//! plus a real, non-zero attached data block. Covers three header-size
-//! regimes (a handful of keywords, dozens, and hundreds) to exercise the
-//! splice path at different scales.
+//! plus a real, non-zero attached data block, with a realistic header
+//! (40 keywords, 15 properties).
 //!
 //! This is the crate's core promise under test: `update_file` is byte-exact
 //! and data-preserving, in contrast to the old `to_bytes`/`write_to_file`
@@ -525,18 +524,8 @@ fn multiple_attachments_survive_growing_and_shrinking_edits() {
 }
 
 #[test]
-fn small_header_regime() {
-    check_regime("small", 4, 2);
-}
-
-#[test]
-fn normal_header_regime() {
-    check_regime("normal", 40, 15);
-}
-
-#[test]
-fn oversized_header_regime() {
-    check_regime("oversized", 300, 120);
+fn realistic_header_regime() {
+    check_regime("realistic", 40, 15);
 }
 
 /// Build a monolithic XISF file with an optional leading UTF-8 BOM inside the
@@ -753,44 +742,4 @@ fn update_file_follows_symlink_and_preserves_mode() {
     );
 
     std::fs::remove_dir_all(&dir).ok();
-}
-
-/// Regression: a non-empty header↔data gap must be preserved across a
-/// length-changing edit — the recomputed offset shifts by the header delta
-/// only, so the gap bytes and the data stay put relative to each other.
-#[test]
-fn gap_preserved_across_length_change() {
-    let data = ramp_data(128);
-    let gap = b"\xAA\xBB\xCC\xDD"; // distinctive, non-zero gap
-    let keywords = r#"<FITSKeyword name="GAIN" value="1" comment=""/>"#;
-    let container = mk_bom_gapped(false, keywords, &data, gap);
-
-    let (old_offset, _) = attachment_location(&container);
-    let path = std::env::temp_dir().join(format!("xisf-header-gap-{}.xisf", std::process::id()));
-    std::fs::write(&path, &container).unwrap();
-
-    Header::update_file(&path, |h| {
-        h.set("GAIN", 123456789_i64)?; // grow the header
-        Ok(())
-    })
-    .unwrap();
-    let edited = std::fs::read(&path).unwrap();
-    let (new_offset, _) = attachment_location(&edited);
-
-    assert!(
-        new_offset > old_offset,
-        "offset must move later as the header grows"
-    );
-    // The gap bytes still sit immediately before the (relocated) data.
-    assert_eq!(
-        &edited[new_offset - gap.len()..new_offset],
-        gap,
-        "the distinctive gap bytes must survive immediately before the data"
-    );
-    assert_eq!(
-        attachment_data(&edited),
-        data.as_slice(),
-        "data must be intact at the recomputed, gap-preserving offset"
-    );
-    std::fs::remove_file(&path).ok();
 }

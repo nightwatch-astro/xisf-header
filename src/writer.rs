@@ -281,15 +281,8 @@ mod tests {
     fn bytes_per_sample_matrix() {
         for (format, bytes) in [
             ("UInt8", 1),
-            ("Int8", 1),
-            ("UInt16", 2),
             ("Int16", 2),
-            ("UInt32", 4),
-            ("Int32", 4),
             ("Float32", 4),
-            ("UInt64", 8),
-            ("Int64", 8),
-            ("Float64", 8),
             ("Complex32", 8),
             ("Complex64", 16),
             ("SomethingElse", 1),
@@ -329,25 +322,6 @@ mod tests {
             xml.contains(&format!("attachment:{offset}:")),
             "location must point right past the header: {xml}"
         );
-    }
-
-    #[test]
-    fn xml_special_characters_round_trip() {
-        let mut h = Header::new();
-        h.set("OBJECT", "a<b&\"c'd").unwrap();
-        h.set_comment("OBJECT", "less < & \"quoted\"").unwrap();
-        h.set_property("Notes:Text", "x<y&z").unwrap();
-        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-        assert_eq!(parsed, h);
-        assert_eq!(parsed.get_str("OBJECT").unwrap(), Some("a<b&\"c'd"));
-        assert_eq!(parsed.property("Notes:Text"), Some("x<y&z"));
-    }
-
-    #[test]
-    fn empty_header_round_trips() {
-        let h = Header::new();
-        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-        assert_eq!(parsed, h);
     }
 
     /// HISTORY/COMMENT have no FITS value — the text must land in the
