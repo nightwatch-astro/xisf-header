@@ -2,18 +2,21 @@ lanes:
   lint: {tier: pr, events: [pull_request]}
   # Tests and strict rustdoc. This is one crate, so a source change selects all of it. A path that
   # is not named below selects it too: Cargo files, build.rs, .cargo/config.toml, .config/nextest.toml,
-  # fixtures, test data, files an include_str! or doc include reads, anything new. The list names
-  # exact non-input files only, never a whole directory, so an unknown file runs the lane. The last
-  # glob that matches a path decides. Markdown is excluded, then README.md and docs/guide.md are
-  # included again: src/lib.rs include_str!s both into the rustdoc and its doctests. The CI files
-  # that change this lane's jobs are not excluded, so they select it too. LICENSE is not excluded: it
-  # ships in the crate package (Cargo.toml has no include list). The merge queue runs every lane (force below).
+  # fixtures, test data (a tests/fixtures/sample.md included), files an include_str! or doc include
+  # reads, anything new. The list names exact non-input files only, never a whole directory and never
+  # a *.md glob, so an unknown file runs the lane. README.md and docs/guide.md are not named:
+  # src/lib.rs include_str!s both into the rustdoc and its doctests. LICENSE is not named either: it
+  # ships in the crate package (Cargo.toml has no include list). The CI files that change this lane's
+  # jobs are not named, so they select it too. The merge queue runs every lane (force below).
   rust: &rust
     paths:
       - "**"
-      - "!**/*.md"
-      - "README.md"
-      - "docs/guide.md"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!specs/001-xisf-header/spec.md"
+      - "!docs/decisions/0001-header-editor-architecture-alignment.md"
       - "!.gitattributes"
       - "!.gitignore"
       - "!.pre-commit-config.yaml"
