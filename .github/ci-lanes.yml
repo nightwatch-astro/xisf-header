@@ -31,6 +31,10 @@ lanes:
     tier: queue
   # The queue checks the MSRV build and the crates.io package. A release-path PR still runs the
   # publish dry run (publish-dry-run.yml), and the heavy tier packages the release.
+  # The queue builds every target with warnings denied, as the old queue test did (RUSTFLAGS in the
+  # job). The shared test.yml cannot set RUSTFLAGS.
+  warnings:
+    tier: queue
   msrv:
     tier: queue
   publish-check:

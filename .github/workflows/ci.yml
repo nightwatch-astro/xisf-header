@@ -52,6 +52,11 @@ jobs:
   # Tests: one nextest run (JUnit summary, slowest tests listed) plus the doctests. A PR and the
   # queue run every feature, so the common tests run once, with serde, and the serde tests run
   # with it enabled. The queue adds the default-feature run below.
+  #
+  # tests/fuzz_parse.rs holds the Bolero harnesses (the tests named fuzz_*). A pull request never
+  # runs them, release PRs and ci:heavy PRs included. Every other run does: the merge queue, a
+  # push, a dispatch and the nightly heavy run. The replay_* tests are fixed inputs, not fuzzing,
+  # and run everywhere.
   rust:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
@@ -62,9 +67,11 @@ jobs:
       runner: nextest
       features: all-features
       doctests: true
+      args: ${{ github.event_name == 'pull_request' && '-E "not test(/^fuzz_/)"' || '' }}
       setup: '{"tools": "rust@stable", "install": "none"}'
 
-  # The crate without serde, which the all-features run above does not build. Queue only.
+  # The crate without serde, which the all-features run above does not build. Queue only. It leaves
+  # out the fuzz_* harnesses on a pull request like the run above.
   rust-default:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['rust-default'] }}
@@ -74,7 +81,42 @@ jobs:
     with:
       runner: nextest
       name: default
+      args: ${{ github.event_name == 'pull_request' && '-E "not test(/^fuzz_/)"' || '' }}
       setup: '{"tools": "rust@stable", "install": "none"}'
+
+  # The queue builds every target, with and without serde, with warnings denied. The old queue test
+  # ran under RUSTFLAGS=-D warnings, and the shared test.yml cannot set it.
+  warnings:
+    name: warnings
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).warnings }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-D warnings"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          install: none
+
+      - name: Check (default features)
+        run: cargo check --all-targets --locked
+
+      - name: Check (all features)
+        run: cargo check --all-targets --all-features --locked
 
   # The jobs below stay local: no shared block runs rustdoc with warnings denied, builds with a
   # pinned older toolchain, or does a publish dry run.
@@ -210,7 +252,7 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, rust-default, docs, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, lint, rust, rust-default, warnings, docs, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:
