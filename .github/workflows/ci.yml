@@ -243,13 +243,19 @@ jobs:
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
   # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
+  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. On a release PR that
+  # gate also waits for the fuzz-head.yml run on the head commit on Linux, Windows and macOS
+  # (actions: read lets it look the run up), for the supply-chain job, and for the MSRV check.
   heavy:
-    needs: plan
+    needs: [plan, supply-chain]
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+      actions: read
+    with:
+      # heavy-gate requires this to be success on a release PR, so certification waits for the audit.
+      supply-chain-result: ${{ needs.supply-chain.result }}
 
   ci-gate:
     if: ${{ always() }}
