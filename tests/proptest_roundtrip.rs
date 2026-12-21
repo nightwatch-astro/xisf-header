@@ -94,6 +94,9 @@ fn build_header(
 }
 
 proptest! {
+    // 64 cases keep this property under the 100 ms unit-test budget.
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
     #[test]
     fn arbitrary_headers_round_trip(
         keywords in proptest::collection::vec(keyword(), 0..16),
