@@ -42,6 +42,7 @@ jobs:
       - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
+          cargo-tools: cargo-nextest
 
       - name: Format
         run: cargo fmt --all --check
@@ -55,16 +56,21 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --no-deps --all-features --locked
 
+      # tests/fuzz_parse.rs holds the Bolero harnesses (the tests named fuzz_*). A pull request
+      # never runs them, release PRs and ci:heavy PRs included: it uses the nextest filter the
+      # Linux test job uses, so the harnesses never start. cargo test -- --skip would still launch
+      # the binary. The replay_* tests are fixed inputs and run everywhere.
       - name: Test (default features, locked)
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            cargo test --all-targets --locked -- --skip fuzz_
+            cargo nextest run --profile ci --locked -E 'not test(/^fuzz_/)'
           else
-            cargo test --all-targets --locked
+            cargo nextest run --profile ci --locked
           fi
 
+      # nextest does not run doctests.
       - name: Doc tests (default features)
         run: cargo test --doc --locked
 
@@ -73,11 +79,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            cargo test --all-targets --all-features --locked -- --skip fuzz_
+            cargo nextest run --profile ci --locked --all-features -E 'not test(/^fuzz_/)'
           else
-            cargo test --all-targets --all-features --locked
+            cargo nextest run --profile ci --locked --all-features
           fi
 
+      # nextest does not run doctests.
       - name: Doc tests (all features)
         run: cargo test --doc --all-features --locked
 
