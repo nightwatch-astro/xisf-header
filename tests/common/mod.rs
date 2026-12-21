@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 use proptest::test_runner::{Config, RngSeed};
+use xisf_header::{Header, StructuralHints};
 
 /// Seed that pins every PR-run property to the same generated inputs.
 const PROPTEST_SEED: u64 = 0x5eed_0f15_f007;
@@ -92,4 +93,61 @@ pub fn attachment_location(container: &[u8]) -> (usize, usize) {
 pub fn attachment_data(container: &[u8]) -> &[u8] {
     let (offset, size) = attachment_location(container);
     &container[offset..offset + size]
+}
+
+/// Invariant: whatever bytes `parse` accepts re-serialize to a container that parses back to an
+/// equal header. Rejected input is an `Err`, never a panic.
+pub fn assert_reparse_equal(bytes: &[u8]) {
+    if let Ok(header) = Header::parse(bytes) {
+        assert_reparse_equals(&header);
+    }
+}
+
+fn assert_reparse_equals(header: &Header) {
+    let out = header.to_header_bytes(&StructuralHints::default());
+    assert_eq!(&Header::parse(&out).unwrap(), header);
+}
+
+/// Keep printable ASCII (attribute-value normalization folds other whitespace) and XML-escape it.
+fn attribute_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| (' '..='~').contains(c))
+        .flat_map(|c| match c {
+            '&' => "&amp;".chars().collect::<Vec<_>>(),
+            '<' => "&lt;".chars().collect(),
+            '>' => "&gt;".chars().collect(),
+            '"' => "&quot;".chars().collect(),
+            _ => vec![c],
+        })
+        .collect()
+}
+
+pub fn assert_known_fields(gain: i64, object: &str, comment: &str) {
+    let object_xml = attribute_text(object);
+    let comment_xml = attribute_text(comment);
+    let xml = format!(
+        r#"<xisf><Image geometry="1:1:1" location="attachment:0:0">
+        <FITSKeyword name="GAIN" value="{gain}" comment="{comment_xml}"/>
+        <FITSKeyword name="OBJECT" value="'{object_xml}'" comment=""/>
+        <Property id="Fuzz:Object" type="String" value="{object_xml}"/>
+        </Image></xisf>"#
+    );
+    let header = Header::parse(&wrap_container(&xml)).unwrap();
+
+    let printable = |s: &str| {
+        s.chars()
+            .filter(|c| (' '..='~').contains(c))
+            .collect::<String>()
+    };
+    assert_eq!(header.get_i64("GAIN").unwrap(), Some(gain));
+    assert_eq!(header.keywords()[0].comment, printable(comment));
+    assert_eq!(
+        header.get_str("OBJECT").unwrap(),
+        Some(printable(object).as_str())
+    );
+    assert_eq!(
+        header.property("Fuzz:Object"),
+        Some(printable(object).as_str())
+    );
+    assert_reparse_equals(&header);
 }
