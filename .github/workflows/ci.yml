@@ -180,8 +180,11 @@ jobs:
           install: none
 
       # rust-toolchain.toml pins stable, so name the MSRV toolchain explicitly.
+      - name: Check (all features, locked)
+        run: cargo +1.100.0 check --locked --all-features
+
       - name: Build
-        run: cargo +1.100.0 build --verbose
+        run: cargo +1.100.0 build --locked --verbose
 
   # Verify the crate is publishable to crates.io (metadata + packaging).
   publish-check:

@@ -84,11 +84,16 @@ jobs:
       - name: Package
         run: cargo package --locked
 
-      # rust-toolchain.toml pins stable, so name the MSRV toolchain explicitly.
-      - name: MSRV build (1.100.0)
+      # Release certification: a locked, all-features check on the rust-version in Cargo.toml, at
+      # the exact release head (the checkout above). rust-toolchain.toml pins stable, so name the
+      # MSRV toolchain explicitly.
+      - name: MSRV check (rust-version, all features, locked)
         run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          cargo +1.100.0 build --locked
+          msrv=$(sed -n 's/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked --all-features
+          cargo "+$msrv" build --locked
 
   # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
   heavy-gate:
