@@ -1,7 +1,7 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
-# This is a public repository: every job runs on ubuntu-latest. ci-gate is the one check a ruleset
-# should require.
+# This is a public repository: every job runs on ubuntu-latest (runner routing is best-effort and
+# lives in the callers, not in a selector). ci-gate is the one check a ruleset should require.
 name: CI
 
 on:
@@ -31,8 +31,10 @@ jobs:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The old workflow tested every release PR, so keep the local jobs on them.
-      release-pr-lanes: '["lint","rust","msrv","publish-check"]'
+      # A release PR that changes only release files still builds, tests and scans the supply
+      # chain (a changelog- or manifest-only release PR included). MSRV and the package check run
+      # in the merge queue, and the heavy tier packages and MSRV-checks the release head.
+      release-pr-lanes: '["lint","rust","docs","supply-chain"]'
 
   lint:
     needs: plan
@@ -42,20 +44,101 @@ jobs:
       contents: read
     with:
       languages: '["rust"]'
+      # The one owner of fmt and clippy in CI: clippy --all-targets --all-features -D warnings.
+      clippy-features: all
 
-  # The jobs below stay local: the shared test.yml runs nextest with --locked, and no block
-  # covers a build with a pinned older toolchain or a publish dry run.
+  # Tests: one nextest run (JUnit summary, slowest tests listed) plus the doctests. A PR and the
+  # queue run every feature, so the common tests run once, with serde, and the serde tests run
+  # with it enabled. The queue adds the default-feature run below.
+  #
+  # tests/fuzz_parse.rs holds the Bolero harnesses. A pull request never runs that binary, release
+  # PRs and ci:heavy PRs included (not binary(fuzz_parse)). Every other run does: the merge queue,
+  # a push, a dispatch and the nightly heavy run. The fixed replays are in tests/replay_parse.rs, a
+  # separate binary, and run everywhere.
   rust:
-    name: fmt · clippy · test · docs
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      features: all-features
+      doctests: true
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
+      setup: '{"tools": "rust@stable", "install": "none"}'
+
+  # The crate without serde, which the all-features run above does not build. Queue only, with its
+  # own doctests. It leaves out the fuzz_parse binary on a pull request like the run above.
+  rust-default:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['rust-default'] }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions:
+      contents: read
+    with:
+      runner: nextest
+      name: default
+      doctests: true
+      args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
+      setup: '{"tools": "rust@stable", "install": "none"}'
+
+  # The queue builds every target, with and without serde, with warnings denied, and runs the Divan
+  # benchmark once in test mode (the old queue test ran it through cargo test --all-targets;
+  # nextest does not). The old queue test ran under RUSTFLAGS=-D warnings, and the shared test.yml
+  # cannot set it.
+  warnings:
+    name: warnings
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).warnings }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
       CARGO_TERM_COLOR: always
       RUSTFLAGS: "-D warnings"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          install: none
+
+      - name: Check (default features)
+        run: cargo check --all-targets --locked
+
+      - name: Check (all features)
+        run: cargo check --all-targets --all-features --locked
+
+      - name: Benchmark smoke test (default features)
+        run: cargo test --locked --bench xisf-header
+
+      - name: Benchmark smoke test (all features)
+        run: cargo test --all-features --locked --bench xisf-header
+
+  # The jobs below stay local: no shared block runs rustdoc with warnings denied, builds with a
+  # pinned older toolchain, or does a publish dry run.
+  docs:
+    name: rustdoc
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).docs }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # API docs must build without warnings (missing docs, broken links).
+      RUSTDOCFLAGS: "-D warnings"
       # No incremental artifacts.
       CARGO_INCREMENTAL: "0"
     steps:
@@ -67,7 +150,6 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
-          components: rustfmt, clippy
 
       # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners. Only
       # trusted runs save.
@@ -75,31 +157,8 @@ jobs:
         with:
           install: none
 
-      - name: Format
-        if: ${{ github.event_name == 'pull_request' }}
-        run: cargo fmt --all --check
-
-      - name: Clippy
-        if: ${{ github.event_name == 'pull_request' }}
-        run: cargo clippy --all-targets --all-features
-
-      - name: Build
-        run: cargo build --all-targets --verbose
-
-      - name: Test
-        run: cargo test --all-targets --verbose
-
-      - name: Test (serde)
-        run: cargo test --all-targets --features serde --verbose
-
-      - name: Doc tests
-        run: cargo test --doc --features serde --verbose
-
-      # API docs must build without warnings (missing docs, broken links).
       - name: Rustdoc
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --no-deps --all-features
+        run: cargo doc --no-deps --all-features --locked
 
   msrv:
     name: MSRV (1.100.0)
@@ -128,8 +187,11 @@ jobs:
           install: none
 
       # rust-toolchain.toml pins stable, so name the MSRV toolchain explicitly.
+      - name: Check (all features, locked)
+        run: cargo +1.100.0 check --locked --all-features
+
       - name: Build
-        run: cargo +1.100.0 build --verbose
+        run: cargo +1.100.0 build --locked --verbose
 
   # Verify the crate is publishable to crates.io (metadata + packaging).
   publish-check:
@@ -166,6 +228,12 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
+    with:
+      # A release PR gets a full audit, not the diff of its changed files: a changelog or manifest
+      # edit would otherwise audit nothing. The dependency review still compares the PR's base and
+      # head. v3.0.0 audits the PR's merge checkout and has no `ref` input, so the exact head is a
+      # central ask; heavy-gate requires this job on a release PR.
+      mode: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && 'full' || 'auto' }}
 
   security:
     needs: plan
@@ -190,17 +258,23 @@ jobs:
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
   # PR, and nightly in nightly.yml. Any other run skips it, and ci-gate accepts the skip.
-  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
+  # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. On a release PR that
+  # gate also waits for the fuzz-head.yml run on the head commit on Linux, Windows and macOS
+  # (actions: read lets it look the run up), for the supply-chain job, and for the MSRV check.
   heavy:
-    needs: plan
+    needs: [plan, supply-chain]
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+      actions: read
+    with:
+      # heavy-gate requires this to be success on a release PR, so certification waits for the audit.
+      supply-chain-result: ${{ needs.supply-chain.result }}
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, lint, rust, rust-default, warnings, docs, msrv, publish-check, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:
