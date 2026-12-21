@@ -55,6 +55,8 @@ fn realistic_header_parses_fully() {
     assert_eq!(h.get_str("OBJECT").unwrap(), Some("NGC 7000"));
     let dt = h.get_datetime("DATE-OBS").unwrap().unwrap();
     assert_eq!((dt.year(), dt.month() as u8, dt.day()), (2026, 7, 11));
+    assert_eq!((dt.hour(), dt.minute(), dt.second()), (22, 15, 3));
+    assert_eq!(dt.millisecond(), 123);
     assert_eq!(h.count("HISTORY"), 2);
 
     // Properties from both the Metadata block and the Image, in both forms.
@@ -73,6 +75,33 @@ fn realistic_header_parses_fully() {
     let geometry = h.image_geometry().unwrap().unwrap();
     assert_eq!(geometry.dimensions(), &[6248, 4176]);
     assert_eq!(geometry.channels(), 1);
+}
+
+/// Public `get_datetime` forms: `(value, expected (hour, minute, second, millisecond))`.
+#[test]
+fn get_datetime_forms() {
+    let accepted = [
+        ("2026-07-11T22:15:03", (22, 15, 3, 0)),
+        ("2026-07-11T22:15:03.25", (22, 15, 3, 250)),
+        ("2026-07-11T22:15:03Z", (22, 15, 3, 0)), // UTC designator tolerated
+        ("2026-07-11", (0, 0, 0, 0)),             // bare date reads as midnight
+    ];
+    for (text, expected) in accepted {
+        let mut h = Header::new();
+        h.set("DATE-OBS", text).unwrap();
+        let dt = h.get_datetime("DATE-OBS").unwrap().unwrap();
+        assert_eq!(
+            (dt.hour(), dt.minute(), dt.second(), dt.millisecond()),
+            expected,
+            "{text}"
+        );
+        assert_eq!((dt.year(), dt.month() as u8, dt.day()), (2026, 7, 11));
+    }
+    for text in ["2026-13-40T00:00:00", "not a date"] {
+        let mut h = Header::new();
+        h.set("DATE-OBS", text).unwrap();
+        assert_eq!(h.get_datetime("DATE-OBS").unwrap(), None, "{text}");
+    }
 }
 
 #[test]

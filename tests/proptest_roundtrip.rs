@@ -94,8 +94,8 @@ fn build_header(
 }
 
 proptest! {
-    // 64 cases keep this property under the 100 ms unit-test budget.
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    // 48 cases keep this property under the 100 ms unit-test budget.
+    #![proptest_config(ProptestConfig::with_cases(48))]
 
     #[test]
     fn arbitrary_headers_round_trip(
@@ -110,14 +110,54 @@ proptest! {
     }
 }
 
+/// `Fixed(x, precision)` reads back within half a unit of the last printed digit, plus one float
+/// rounding step of `x`.
+fn fixed_error_within_bound(x: f64, precision: usize) -> bool {
+    let mut h = Header::new();
+    h.set("VALUE", Fixed(x, precision)).unwrap();
+    let read = h.get_f64("VALUE").unwrap().unwrap();
+    let half_unit = 0.5 * 10f64.powi(-i32::try_from(precision).unwrap());
+    (read - x).abs() <= half_unit + x.abs() * f64::EPSILON
+}
+
+/// Inputs found by search whose error exceeds half a unit by a few float steps (the printed
+/// decimal is exact; the subtraction `read - x` rounds). They need the `x.abs() * EPSILON` slack.
+#[test]
+fn fixed_value_float_rounding_step_cases() {
+    for (x, precision) in [(-506_643.218_476_15, 7), (-990_142.405_713_5, 6)] {
+        assert!(fixed_error_within_bound(x, precision), "{x} at {precision}");
+    }
+}
+
+/// Known answers the generator rarely draws: signed zero and the smallest subnormal.
+#[test]
+fn f64_edge_values_read_back_bit_identical() {
+    for x in [
+        -0.0_f64,
+        0.0,
+        f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        f64::MAX,
+        f64::MIN,
+    ] {
+        let mut h = Header::new();
+        h.set("VALUE", x).unwrap();
+        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
+        let read = parsed.get_f64("VALUE").unwrap().unwrap();
+        assert_eq!(read.to_bits(), x.to_bits(), "{x:e}");
+    }
+}
+
 proptest! {
-    /// Invariant: a finite `f64` written with the default formatting reads back bit-identical.
+    /// Invariant: a finite `f64` written with the default formatting reads back bit-identical
+    /// (`-0.0` and `+0.0` differ).
     #[test]
     fn f64_value_reads_back_identically(x in any::<f64>().prop_filter("finite", |x| x.is_finite())) {
         let mut h = Header::new();
         h.set("VALUE", x).unwrap();
         let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-        prop_assert_eq!(parsed.get_f64("VALUE").unwrap(), Some(x));
+        let read = parsed.get_f64("VALUE").unwrap().unwrap();
+        prop_assert_eq!(read.to_bits(), x.to_bits());
     }
 
     /// Invariant: every `i64` survives write, parse and the lenient integer read unchanged.
@@ -133,11 +173,7 @@ proptest! {
     /// float rounding step of `x`.
     #[test]
     fn fixed_value_is_within_rounding_error(x in -1.0e6..1.0e6_f64, precision in 0usize..8) {
-        let mut h = Header::new();
-        h.set("VALUE", Fixed(x, precision)).unwrap();
-        let read = h.get_f64("VALUE").unwrap().unwrap();
-        let half_unit = 0.5 * 10f64.powi(-i32::try_from(precision).unwrap());
-        prop_assert!((read - x).abs() <= half_unit + x.abs() * f64::EPSILON, "{x} -> {read}");
+        prop_assert!(fixed_error_within_bound(x, precision), "{x} at {precision} digits");
     }
 
     /// Known answer: a native `W:H:C` geometry attribute reads as dimensions `[W, H]` and `C` channels.

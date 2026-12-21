@@ -610,6 +610,12 @@ fn bom_and_gap_no_op_and_edit() {
     .unwrap();
     let edited = std::fs::read(&path).unwrap();
 
+    // The alignment gap between the XML and the (relocated) data survives
+    // unchanged: dropping it would repoint the payload yet still re-parse.
+    let (new_offset, _) = attachment_location(&edited);
+    let edited_xml_end = 16 + u32::from_le_bytes(edited[8..12].try_into().unwrap()) as usize;
+    assert_eq!(&edited[edited_xml_end..new_offset], gap, "leading gap");
+
     // Still valid, correctly-positioned XML — not a mid-attribute splice.
     let header = Header::read_from_file(&path).unwrap();
     assert_eq!(header.get_i64("GAIN").unwrap(), Some(20000));

@@ -4,4 +4,9 @@ test_tool = "nextest"
 additional_cargo_args = ["--all-features"]
 exclude_globs = ["tests/**", "examples/**", "benches/**"]
 # Formatting impls carry no behaviour worth a mutation.
-exclude_re = ["impl (Display|Debug) for", "<impl (Display|Debug) for .*>::fmt", "::fmt$"]
+exclude_re = [
+  # cargo-mutants names: `replace <impl fmt::Display for Foo>::fmt -> fmt::Result with ...`
+  "<impl (\\w+::)*(Display|Debug) for .*>::fmt",
+  "impl (\\w+::)*(Display|Debug) for",
+  "::fmt -> ",
+]

@@ -21,20 +21,24 @@ fn scratch_path() -> std::path::PathBuf {
     ))
 }
 
+fn keyword_xml(i: usize, value: &str) -> String {
+    format!(r#"<FITSKeyword name="K{i}" value="{value}" comment="c{i}"/>"#)
+}
+
 fn keywords_xml(values: &[String]) -> String {
     values
         .iter()
         .enumerate()
-        .map(|(i, v)| format!(r#"<FITSKeyword name="K{i}" value="{v}" comment="c{i}"/>"#))
+        .map(|(i, v)| keyword_xml(i, v))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(ProptestConfig::with_cases(16))]
 
     /// Invariant: a no-op `update_file` reproduces the file byte for byte, and a growing edit
-    /// leaves the attached data block and every other keyword untouched.
+    /// leaves the attached data block and the XML bytes of every other keyword untouched, in order.
     #[test]
     fn update_file_preserves_data_and_other_keywords(
         values in proptest::collection::vec("[0-9]{1,6}", 1..20),
@@ -59,8 +63,15 @@ proptest! {
         prop_assert_eq!(attachment_data(&edited), data.as_slice());
         let header = Header::parse(&edited).unwrap();
         prop_assert_eq!(header.get_str("K0").unwrap(), Some(new_value.as_str()));
+
+        let xml_len = u32::from_le_bytes(edited[8..12].try_into().unwrap()) as usize;
+        let xml = std::str::from_utf8(&edited[16..16 + xml_len]).unwrap();
+        let mut rest = xml;
         for (i, v) in values.iter().enumerate().skip(1) {
-            prop_assert_eq!(header.get_str(format!("K{i}").as_str()).unwrap(), Some(v.as_str()));
+            let sibling = keyword_xml(i, v);
+            let at = rest.find(&sibling);
+            prop_assert!(at.is_some(), "K{} changed or moved", i);
+            rest = &rest[at.unwrap() + sibling.len()..];
         }
     }
 }

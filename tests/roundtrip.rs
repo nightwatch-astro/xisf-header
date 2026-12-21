@@ -121,6 +121,30 @@ fn property_crud() {
     ));
 }
 
+/// `set` and `append` each validate the name; `set_many` has its own check.
+#[test]
+fn invalid_names_rejected_by_set_and_append() {
+    let mut h = Header::new();
+    assert!(matches!(
+        h.set("TOOLONGNAME", "x"),
+        Err(Error::InvalidName { .. })
+    ));
+    assert!(matches!(
+        h.append("bad key", "x"),
+        Err(Error::InvalidName { .. })
+    ));
+    assert!(h.set("lower", "x").is_ok()); // any-case ≤8 ASCII is fine
+}
+
+/// A borrowed `String` is a key (`From<&String> for Key`).
+#[test]
+fn borrowed_string_is_a_key() {
+    let mut h = Header::new();
+    let key = String::from("GAIN");
+    h.set(&key, 100_i64).unwrap();
+    assert_eq!(h.get_i64(&key).unwrap(), Some(100));
+}
+
 #[test]
 fn batch_mutations_are_atomic() {
     let mut h = Header::new();

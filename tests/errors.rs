@@ -4,7 +4,21 @@
 
 //! Integration tests for error paths on the public parse and file APIs.
 
+mod common;
+
+use common::wrap_container;
 use xisf_header::{Error, Header, StructuralHints};
+
+#[test]
+fn parse_rejects_a_changed_signature_byte() {
+    let mut bytes = wrap_container("<xisf/>");
+    assert!(Header::parse(&bytes).is_ok());
+    bytes[0] = b'Z';
+    assert!(matches!(
+        Header::parse(&bytes),
+        Err(Error::InvalidSignature)
+    ));
+}
 
 #[test]
 fn read_from_missing_file_is_an_io_error() {

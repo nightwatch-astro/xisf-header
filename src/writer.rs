@@ -281,8 +281,15 @@ mod tests {
     fn bytes_per_sample_matrix() {
         for (format, bytes) in [
             ("UInt8", 1),
+            ("Int8", 1),
+            ("UInt16", 2),
             ("Int16", 2),
+            ("UInt32", 4),
+            ("Int32", 4),
             ("Float32", 4),
+            ("UInt64", 8),
+            ("Int64", 8),
+            ("Float64", 8),
             ("Complex32", 8),
             ("Complex64", 16),
             ("SomethingElse", 1),
