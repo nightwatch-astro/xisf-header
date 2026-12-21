@@ -3,28 +3,23 @@
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
 # every feature, locked dependencies, and a packaging check, and a failure blocks the release.
-# Routing is best-effort: the pool when a heavy runner is idle, else the fallback.
 name: heavy
 
 on:
   workflow_call:
-    inputs:
-      runs-on:
-        type: string
-        default: '"ubuntu-latest"'
 
 permissions: {}
 
 jobs:
   release-verify:
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     env:
       CARGO_TERM_COLOR: always
       RUSTFLAGS: "-D warnings"
-      # No incremental artifacts (sccache cannot cache them).
+      # No incremental artifacts.
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +33,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@51c40a2dbe3460dab1a023b5551ab0dbb2f9285b # v1.9.1
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
 
