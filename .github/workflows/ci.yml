@@ -83,8 +83,10 @@ jobs:
       args: ${{ github.event_name == 'pull_request' && '-E "not binary(fuzz_parse)"' || '' }}
       setup: '{"tools": "rust@stable", "install": "none"}'
 
-  # The queue builds every target, with and without serde, with warnings denied. The old queue test
-  # ran under RUSTFLAGS=-D warnings, and the shared test.yml cannot set it.
+  # The queue builds every target, with and without serde, with warnings denied, and runs the Divan
+  # benchmark once in test mode (the old queue test ran it through cargo test --all-targets;
+  # nextest does not). The old queue test ran under RUSTFLAGS=-D warnings, and the shared test.yml
+  # cannot set it.
   warnings:
     name: warnings
     needs: plan
@@ -116,6 +118,12 @@ jobs:
 
       - name: Check (all features)
         run: cargo check --all-targets --all-features --locked
+
+      - name: Benchmark smoke test (default features)
+        run: cargo test --locked --bench xisf-header
+
+      - name: Benchmark smoke test (all features)
+        run: cargo test --all-features --locked --bench xisf-header
 
   # The jobs below stay local: no shared block runs rustdoc with warnings denied, builds with a
   # pinned older toolchain, or does a publish dry run.

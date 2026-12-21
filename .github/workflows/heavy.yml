@@ -100,6 +100,13 @@ jobs:
       - name: Doc tests (all features)
         run: cargo test --doc --all-features --locked
 
+      # nextest does not run the Divan benchmark; cargo test runs it once in test mode.
+      - name: Benchmark smoke test (default features)
+        run: cargo test --locked --bench xisf-header
+
+      - name: Benchmark smoke test (all features)
+        run: cargo test --all-features --locked --bench xisf-header
+
       - name: Package
         run: cargo package --locked
 
