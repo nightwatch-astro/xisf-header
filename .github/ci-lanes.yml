@@ -1,24 +1,29 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Tests and strict rustdoc. This is one crate, so a source change selects all of it. README.md and
-  # docs/guide.md compile into the rustdoc and its doctests (src/lib.rs include_str!). A change to
-  # CI files runs it too. The merge queue runs every lane (force below).
+  # Tests and strict rustdoc. This is one crate, so a source change selects all of it. A path that
+  # is not named below selects it too (Cargo files, build.rs, .cargo/config.toml, fixtures, test
+  # data, files an include_str! or doc include reads, anything new). The excluded paths are the
+  # known non-inputs. README.md and docs/guide.md compile into the rustdoc and its doctests
+  # (src/lib.rs include_str!), so they are included again after the Markdown exclusion. The CI files
+  # that change this lane's jobs select it too. The merge queue runs every lane (force below).
   rust: &rust
     paths:
-      - "src/**"
-      - "tests/**"
-      - "benches/**"
-      - "examples/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "rustfmt.toml"
-      - "clippy.toml"
-      - ".config/nextest.toml"
+      - "**"
+      - "!**/*.md"
       - "README.md"
       - "docs/guide.md"
+      - "!.github/**"
       - ".github/ci-lanes.yml"
       - ".github/workflows/ci.yml"
+      - "!specs/**"
+      - "!signatures/**"
+      - "!LICENSE"
+      - "!.gitattributes"
+      - "!.gitignore"
+      - "!.pre-commit-config.yaml"
+      - "!.cargo/mutants.toml"
+      - "!release-please-config.json"
+      - "!.release-please-manifest.json"
   docs: *rust
   # The default-feature test run. A PR runs the all-features one, which covers every test; this run
   # is the queue's check that the crate still builds and passes without serde.
