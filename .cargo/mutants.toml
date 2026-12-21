@@ -1,0 +1,12 @@
+# cargo-mutants configuration. Report-only: nothing in CI gates on the result.
+# Run scoped, e.g.:  cargo mutants --file src/reader.rs --jobs 2 --no-shuffle --timeout 60
+test_tool = "nextest"
+additional_cargo_args = ["--all-features"]
+exclude_globs = ["tests/**", "examples/**", "benches/**"]
+# Formatting impls carry no behaviour worth a mutation.
+exclude_re = [
+  # cargo-mutants names: `replace <impl fmt::Display for Foo>::fmt -> fmt::Result with ...`
+  "<impl (\\w+::)*(Display|Debug) for .*>::fmt",
+  "impl (\\w+::)*(Display|Debug) for",
+  "::fmt -> ",
+]

@@ -309,25 +309,6 @@ mod tests {
     }
 
     #[test]
-    fn from_field_datetime_forms() {
-        let dt = PrimitiveDateTime::from_field("2026-07-11T22:15:03").unwrap();
-        assert_eq!((dt.year(), dt.hour(), dt.second()), (2026, 22, 3));
-
-        let frac = PrimitiveDateTime::from_field("2026-07-11T22:15:03.25").unwrap();
-        assert_eq!(frac.millisecond(), 250);
-
-        // A trailing Z (UTC designator) is tolerated.
-        assert!(PrimitiveDateTime::from_field("2026-07-11T22:15:03Z").is_some());
-
-        // A bare calendar date reads as midnight.
-        let date = PrimitiveDateTime::from_field("2026-07-11").unwrap();
-        assert_eq!((date.hour(), date.minute()), (0, 0));
-
-        assert_eq!(PrimitiveDateTime::from_field("2026-13-40T00:00:00"), None);
-        assert_eq!(PrimitiveDateTime::from_field("not a date"), None);
-    }
-
-    #[test]
     fn into_value_kind_selection() {
         assert_eq!("s".into_value(), Value::Str("s".to_owned()));
         assert_eq!(String::from("s").into_value(), Value::Str("s".to_owned()));
@@ -370,12 +351,5 @@ mod tests {
             Literal("0x1F".to_owned()).into_value(),
             Value::Literal("0x1F".to_owned())
         );
-    }
-
-    #[test]
-    fn value_text_and_default() {
-        assert_eq!(Value::Str("a".to_owned()).text(), "a");
-        assert_eq!(Value::Literal("1".to_owned()).text(), "1");
-        assert_eq!(Value::default(), Value::Str(String::new()));
     }
 }

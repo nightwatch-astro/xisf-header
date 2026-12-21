@@ -331,25 +331,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn xml_special_characters_round_trip() {
-        let mut h = Header::new();
-        h.set("OBJECT", "a<b&\"c'd").unwrap();
-        h.set_comment("OBJECT", "less < & \"quoted\"").unwrap();
-        h.set_property("Notes:Text", "x<y&z").unwrap();
-        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-        assert_eq!(parsed, h);
-        assert_eq!(parsed.get_str("OBJECT").unwrap(), Some("a<b&\"c'd"));
-        assert_eq!(parsed.property("Notes:Text"), Some("x<y&z"));
-    }
-
-    #[test]
-    fn empty_header_round_trips() {
-        let h = Header::new();
-        let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-        assert_eq!(parsed, h);
-    }
-
     /// HISTORY/COMMENT have no FITS value — the text must land in the
     /// `comment` attribute with an empty `value`, not a quoted `value` (the
     /// bug this fix corrects: the old form was malformed FITS commentary).

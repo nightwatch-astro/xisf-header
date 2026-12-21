@@ -22,6 +22,7 @@
 /// assert_eq!(p.type_, "String");
 /// assert_eq!(p.value, "NGC 7000");
 /// assert_eq!(p.comment, "");
+/// assert!(p.format.is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -59,6 +60,8 @@ impl Property {
     /// let p = Property::new("Float32", "0.135");
     /// assert_eq!(p.type_, "Float32");
     /// assert_eq!(p.value, "0.135");
+    /// assert!(p.comment.is_empty());
+    /// assert!(p.format.is_empty());
     /// ```
     pub fn new(type_: impl Into<String>, value: impl Into<String>) -> Self {
         Self {

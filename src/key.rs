@@ -68,17 +68,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conversions_and_name() {
-        let by_name: Key = "GAIN".into();
-        assert_eq!(by_name, Key::Name("GAIN"));
-        assert_eq!(by_name.name(), "GAIN");
-
-        let owned = String::from("GAIN");
-        let from_string: Key = (&owned).into();
-        assert_eq!(from_string, Key::Name("GAIN"));
-
-        let nth: Key = ("HISTORY", 2).into();
-        assert_eq!(nth, Key::Nth("HISTORY", 2));
-        assert_eq!(nth.name(), "HISTORY");
+    fn name_of_both_variants() {
+        assert_eq!(Key::Name("GAIN").name(), "GAIN");
+        assert_eq!(Key::Nth("HISTORY", 2).name(), "HISTORY");
     }
 }

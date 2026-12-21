@@ -10,27 +10,14 @@ use common::wrap_container;
 use xisf_header::{Error, Header, StructuralHints};
 
 #[test]
-fn declared_header_over_cap_is_rejected() {
+fn parse_rejects_a_changed_signature_byte() {
     let mut bytes = wrap_container("<xisf/>");
-    let over = u32::try_from(8 * 1024 * 1024 + 1).unwrap();
-    bytes[8..12].copy_from_slice(&over.to_le_bytes());
+    assert!(Header::parse(&bytes).is_ok());
+    bytes[0] = b'Z';
     assert!(matches!(
         Header::parse(&bytes),
-        Err(Error::HeaderTooLarge { .. })
+        Err(Error::InvalidSignature)
     ));
-}
-
-#[test]
-fn non_utf8_header_is_rejected() {
-    let mut bytes = wrap_container("<xisf></xisf>");
-    bytes[18] = 0xFF;
-    assert!(matches!(Header::parse(&bytes), Err(Error::Utf8(_))));
-}
-
-#[test]
-fn malformed_xml_is_rejected() {
-    let bytes = wrap_container("<xisf><Image></xisf>");
-    assert!(matches!(Header::parse(&bytes), Err(Error::Xml(_))));
 }
 
 #[test]

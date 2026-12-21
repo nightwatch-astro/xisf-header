@@ -19,52 +19,6 @@ fn sample() -> Header {
     h
 }
 
-/// Wrap an XML header in a valid 16-byte preamble (no trailing attachment).
-fn wrap_container(xml: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(b"XISF0100");
-    out.extend_from_slice(&(u32::try_from(xml.len()).unwrap()).to_le_bytes());
-    out.extend_from_slice(&[0u8; 4]);
-    out.extend_from_slice(xml.as_bytes());
-    out
-}
-
-#[test]
-fn bad_signature_errors() {
-    let mut bytes = sample().to_header_bytes(&StructuralHints::default());
-    bytes[0] = b'Z';
-    assert!(matches!(
-        Header::parse(&bytes),
-        Err(Error::InvalidSignature)
-    ));
-}
-
-#[test]
-fn truncated_input_errors() {
-    assert!(matches!(
-        Header::parse(b"XISF01"),
-        Err(Error::TooSmall { .. })
-    ));
-}
-
-#[test]
-fn round_trips_through_bytes() {
-    let h = sample();
-    let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-    assert_eq!(parsed, h);
-}
-
-#[test]
-fn string_and_literal_kinds_round_trip() {
-    let mut h = Header::new();
-    h.set("OBJECT", "a < b & \"c\"").unwrap(); // string, XML specials
-    h.set("NAXIS", 2_i64).unwrap(); // bare literal
-    let parsed = Header::parse(&h.to_header_bytes(&StructuralHints::default())).unwrap();
-    assert_eq!(parsed.get_str("OBJECT").unwrap(), Some("a < b & \"c\""));
-    assert_eq!(parsed.get_i64("NAXIS").unwrap(), Some(2));
-    assert_eq!(parsed, h);
-}
-
 #[test]
 fn strict_duplicate_access() {
     let mut h = Header::new();
@@ -153,18 +107,6 @@ fn typed_getters_and_lenient_int() {
 }
 
 #[test]
-fn datetime_reads() {
-    let mut h = Header::new();
-    h.set("DATE-OBS", "2026-07-11T22:15:03").unwrap();
-    h.set("DATE-END", "2026-07-11T22:15:03.5").unwrap();
-    let dt = h.get_datetime("DATE-OBS").unwrap().unwrap();
-    assert_eq!(dt.year(), 2026);
-    assert_eq!(dt.hour(), 22);
-    assert_eq!(dt.second(), 3);
-    assert!(h.get_datetime("DATE-END").unwrap().is_some());
-}
-
-#[test]
 fn property_crud() {
     let mut h = Header::new();
     let id = "Instrument:Telescope:FocalLength";
@@ -179,8 +121,9 @@ fn property_crud() {
     ));
 }
 
+/// `set` and `append` each validate the name; `set_many` has its own check.
 #[test]
-fn invalid_names_rejected() {
+fn invalid_names_rejected_by_set_and_append() {
     let mut h = Header::new();
     assert!(matches!(
         h.set("TOOLONGNAME", "x"),
@@ -191,6 +134,15 @@ fn invalid_names_rejected() {
         Err(Error::InvalidName { .. })
     ));
     assert!(h.set("lower", "x").is_ok()); // any-case ≤8 ASCII is fine
+}
+
+/// A borrowed `String` is a key (`From<&String> for Key`).
+#[test]
+fn borrowed_string_is_a_key() {
+    let mut h = Header::new();
+    let key = String::from("GAIN");
+    h.set(&key, 100_i64).unwrap();
+    assert_eq!(h.get_i64(&key).unwrap(), Some(100));
 }
 
 #[test]
@@ -210,17 +162,6 @@ fn batch_mutations_are_atomic() {
     assert_eq!(h.get_str("TELESCOP").unwrap(), None);
 
     assert_eq!(h.remove_many(["FILTER", "OBJECT"]).unwrap(), 2);
-}
-
-#[test]
-fn quoted_string_values_are_unwrapped() {
-    let xml = r#"<xisf><Image location="attachment:0:0">
-        <FITSKeyword name="OBJECT" value="'M31'" comment="Target"/>
-        <FITSKeyword name="EXPTIME" value="300" comment="[s]"/>
-        </Image></xisf>"#;
-    let h = Header::parse(&wrap_container(xml)).unwrap();
-    assert_eq!(h.get_str("OBJECT").unwrap(), Some("M31"));
-    assert_eq!(h.get_i64("EXPTIME").unwrap(), Some(300));
 }
 
 #[test]

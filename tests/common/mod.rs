@@ -9,6 +9,21 @@
 //! binary's perspective.
 #![allow(dead_code)]
 
+use proptest::test_runner::{Config, RngSeed};
+
+/// Seed that pins every PR-run property to the same generated inputs.
+const PROPTEST_SEED: u64 = 0x5eed_0f15_f007;
+
+/// Property-test config with `cases` cases and a fixed seed, so a PR run replays the same inputs.
+/// Exploration sets `PROPTEST_RNG_SEED` (for example in the stress profile) to draw others.
+pub fn pinned_proptest(cases: u32) -> Config {
+    let mut config = Config::with_cases(cases);
+    if matches!(config.rng_seed, RngSeed::Random) {
+        config.rng_seed = RngSeed::Fixed(PROPTEST_SEED);
+    }
+    config
+}
+
 /// Wrap an XML header in a valid 16-byte preamble (no trailing attachment).
 pub fn wrap_container(xml: &str) -> Vec<u8> {
     let mut out = Vec::new();

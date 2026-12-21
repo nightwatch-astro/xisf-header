@@ -7,7 +7,7 @@
 mod common;
 
 use common::wrap_container;
-use xisf_header::{Error, Header, Property, StructuralHints};
+use xisf_header::{Error, Header, StructuralHints};
 
 #[test]
 fn typed_property_round_trips_with_type_and_value_intact() {
@@ -133,13 +133,4 @@ fn property_without_id_is_skipped() {
     let h = Header::parse(&wrap_container(xml)).unwrap();
     assert_eq!(h.properties().len(), 1);
     assert_eq!(h.property("Kept"), Some("ok"));
-}
-
-#[test]
-fn property_new_constructor() {
-    let p = Property::new("Float64", "1.5");
-    assert_eq!(p.type_, "Float64");
-    assert_eq!(p.value, "1.5");
-    assert!(p.comment.is_empty());
-    assert!(p.format.is_empty());
 }
