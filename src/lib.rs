@@ -28,3 +28,6 @@ pub use time;
 
 #[doc = include_str!("../docs/guide.md")]
 pub mod guide {}
+
+/// Broken link: [`DoesNotExistAnywhere`].
+pub fn forced_fault_doc() {}
