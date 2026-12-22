@@ -149,49 +149,49 @@ jobs:
         run: cargo doc --no-deps --all-features --locked
 
       - name: Check (default features)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo check --all-targets --locked
 
       - name: Check (all features)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo check --all-targets --all-features --locked
 
       - name: Benchmark smoke test (default features)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo test --locked --bench xisf-header
 
       - name: Benchmark smoke test (all features)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo test --all-features --locked --bench xisf-header
 
       # rust-toolchain.toml pins stable, so name the MSRV toolchain explicitly.
       - name: Install the MSRV toolchain (1.100.0)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         run: rustup toolchain install 1.100.0 --profile minimal
 
       - name: MSRV check (1.100.0, all features, locked)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo +1.100.0 check --locked --all-features
 
       - name: MSRV build (1.100.0)
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo +1.100.0 build --locked --verbose
 
       # Verify the crate is publishable to crates.io (metadata + packaging).
       - name: Publish dry-run
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ true }}
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo publish --dry-run
