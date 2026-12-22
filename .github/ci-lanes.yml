@@ -1,6 +1,7 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Tests and strict rustdoc. This is one crate, so a source change selects all of it. A path that
+  # Tests and the rust-checks job (strict rustdoc, and on the queue the warnings, MSRV and publish
+  # checks). This is one crate, so a source change selects all of it. A path that
   # is not named below selects it too: Cargo files, build.rs, .cargo/config.toml, .config/nextest.toml,
   # fixtures, test data (a tests/fixtures/sample.md included), files an include_str! or doc include
   # reads, anything new. The list names exact non-input files only, never a whole directory and never
@@ -8,7 +9,7 @@ lanes:
   # src/lib.rs include_str!s both into the rustdoc and its doctests. LICENSE is not named either: it
   # ships in the crate package (Cargo.toml has no include list). The CI files that change this lane's
   # jobs are not named, so they select it too. The merge queue runs every lane (force below).
-  rust: &rust
+  rust:
     paths:
       - "**"
       - "!AGENTS.md"
@@ -31,23 +32,36 @@ lanes:
       - "!.github/workflows/fuzz-head.yml"
       - "!.github/workflows/heavy.yml"
       - "!.github/workflows/nightly.yml"
-      - "!.github/workflows/publish-dry-run.yml"
       - "!.github/workflows/rc-gate.yml"
       - "!.github/workflows/release.yml"
-  docs: *rust
+  # The rust-checks job also holds the publish dry run of release.yml, which a change to release.yml,
+  # release-families.yml or the release manifest used to start (publish-dry-run.yml). So this lane
+  # takes the rust lane's paths without those three exclusions.
+  rust-checks:
+    paths:
+      - "**"
+      - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!specs/001-xisf-header/spec.md"
+      - "!docs/decisions/0001-header-editor-architecture-alignment.md"
+      - "!.gitattributes"
+      - "!.gitignore"
+      - "!.pre-commit-config.yaml"
+      - "!.cargo/mutants.toml"
+      - "!release-please-config.json"
+      - "!signatures/cla.json"
+      - "!.github/renovate.json5"
+      - "!.github/workflows/codeql.yml"
+      - "!.github/workflows/codspeed.yml"
+      - "!.github/workflows/fuzz-head.yml"
+      - "!.github/workflows/heavy.yml"
+      - "!.github/workflows/nightly.yml"
+      - "!.github/workflows/rc-gate.yml"
   # The default-feature test run. A PR runs the all-features one, which covers every test; this run
   # is the queue's check that the crate still builds and passes without serde.
   rust-default:
-    tier: queue
-  # The queue checks the MSRV build and the crates.io package. A release-path PR still runs the
-  # publish dry run (publish-dry-run.yml), and the heavy tier packages the release.
-  # The queue builds every target with warnings denied, as the old queue test did (RUSTFLAGS in the
-  # job). The shared test.yml cannot set RUSTFLAGS.
-  warnings:
-    tier: queue
-  msrv:
-    tier: queue
-  publish-check:
     tier: queue
   # The heavy tier: release verification. No paths: a heavy lane takes none.
   heavy:
