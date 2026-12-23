@@ -177,6 +177,68 @@ impl Header {
         crate::splice::update_file(path, edit)
     }
 
+    /// Streaming form of [`update_file`](Self::update_file): read the preamble
+    /// and XML from `source`, apply `edit`, write the new header to `dest`,
+    /// then copy the attachment tail through a fixed 64 KiB buffer. Memory use
+    /// is bounded by the XML header (at most [`MAX_HEADER_LEN`](crate::MAX_HEADER_LEN)),
+    /// never by the attachment size. The result is byte-identical to
+    /// `update_file`; the attachment locations are rewritten for the new
+    /// header length and the tail is copied unchanged.
+    ///
+    /// `dest` may hold partial output if this returns an error after the
+    /// header was written (an I/O failure, or a tail shorter than the
+    /// attachment locations require, reported as [`Error::Unsupported`](crate::Error::Unsupported));
+    /// write to a temporary destination, or use
+    /// [`update_file_streaming`](Self::update_file_streaming). Nothing is
+    /// written when parsing, `edit` or the layout checks fail.
+    ///
+    /// # Errors
+    ///
+    /// Any [`read_from`](Self::read_from) error, an error from `edit`,
+    /// [`Error::Unsupported`](crate::Error::Unsupported) for an unusable
+    /// attachment layout, or an I/O error.
+    ///
+    /// ```
+    /// use xisf_header::{Header, StructuralHints};
+    ///
+    /// let mut header = Header::new();
+    /// header.set("IMAGETYP", "Master Dark")?;
+    /// let mut container = header.to_header_bytes(&StructuralHints::default());
+    /// container.push(0xAB); // the caller's own pixel data
+    ///
+    /// let mut out = Vec::new();
+    /// Header::update_stream(&container[..], &mut out, |h| h.set("OBJECT", "NGC 7000"))?;
+    ///
+    /// assert_eq!(out.last(), Some(&0xAB));
+    /// let (edited, _) = Header::read_from(&out[..])?;
+    /// assert_eq!(edited.get_str("OBJECT")?, Some("NGC 7000"));
+    /// # Ok::<(), xisf_header::Error>(())
+    /// ```
+    pub fn update_stream<R: std::io::Read, W: std::io::Write>(
+        source: R,
+        dest: W,
+        edit: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        crate::splice::update_stream(source, dest, edit)
+    }
+
+    /// Like [`update_file`](Self::update_file), but streams: the file is never
+    /// read fully into memory, so a multi-GB XISF is updated in bounded
+    /// memory. The new file is written to a sibling temp file and renamed over
+    /// `path` (symlinks and permissions are handled as in `update_file`); on
+    /// any error the original is left untouched.
+    ///
+    /// # Errors
+    ///
+    /// As [`update_stream`](Self::update_stream), plus I/O errors opening or
+    /// replacing the file.
+    pub fn update_file_streaming<P: AsRef<Path>>(
+        path: P,
+        edit: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        crate::splice::update_file_streaming(path, edit)
+    }
+
     /// Render the XML header. Writing to an in-memory `Vec` is infallible.
     fn render_xml(&self, hints: &StructuralHints, offset_str: &str, size: usize) -> Vec<u8> {
         const INFALLIBLE: &str = "writing XML to an in-memory buffer cannot fail";

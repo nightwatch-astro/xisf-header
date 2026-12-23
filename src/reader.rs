@@ -21,8 +21,10 @@ use crate::value::Value;
 /// The 8-byte XISF monolithic-file signature.
 pub(crate) const SIGNATURE: &[u8; 8] = b"XISF0100";
 
-/// Upper bound on the declared XML-header length (8 MiB).
-pub(crate) const MAX_HEADER_LEN: usize = 8 * 1024 * 1024;
+/// Upper bound on the declared XML-header length (8 MiB). Every reader in
+/// this crate rejects a larger declared length with [`Error::HeaderTooLarge`]
+/// before allocating for it.
+pub const MAX_HEADER_LEN: usize = 8 * 1024 * 1024;
 
 impl Header {
     /// Parse an XISF header from raw container bytes.
@@ -55,6 +57,38 @@ impl Header {
         let (start, end) = split_preamble(bytes)?;
         let xml = std::str::from_utf8(&bytes[start..end])?;
         parse_xml(xml)
+    }
+
+    /// Read and parse an XISF header from `reader`, consuming exactly the
+    /// 16-byte preamble and the declared XML header and nothing after them, so
+    /// the reader is left at the start of the attachment tail.
+    ///
+    /// Returns the header and the XML length declared in the preamble (the
+    /// attachment tail starts at byte `16 + xml_len`). The 8 MiB
+    /// [`MAX_HEADER_LEN`] cap is checked before any allocation.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooSmall`] if the stream ends inside the preamble or XML,
+    /// [`Error::InvalidSignature`], [`Error::HeaderTooLarge`], an I/O error
+    /// from `reader`, or an XML/UTF-8 error.
+    ///
+    /// ```
+    /// use xisf_header::{Header, StructuralHints};
+    ///
+    /// let mut header = Header::new();
+    /// header.set("IMAGETYP", "Master Dark")?;
+    /// let bytes = header.to_header_bytes(&StructuralHints::default());
+    ///
+    /// let (parsed, xml_len) = Header::read_from(&bytes[..])?;
+    /// assert_eq!(parsed.get_str("IMAGETYP")?, Some("Master Dark"));
+    /// assert_eq!(16 + xml_len, bytes.len());
+    /// # Ok::<(), xisf_header::Error>(())
+    /// ```
+    pub fn read_from<R: Read>(mut reader: R) -> Result<(Self, usize)> {
+        let (_, xml) = read_head(&mut reader)?;
+        let header = parse_xml(std::str::from_utf8(&xml)?)?;
+        Ok((header, xml.len()))
     }
 
     /// Read and parse the header of an XISF file, reading only the preamble and
@@ -104,24 +138,13 @@ impl Header {
 /// Validate the 16-byte preamble and return the byte range `(start, end)` of
 /// the UTF-8 XML header within `bytes` (`start` is always 16).
 pub(crate) fn split_preamble(bytes: &[u8]) -> Result<(usize, usize)> {
-    if bytes.len() < 16 {
+    let Some(preamble) = bytes.first_chunk::<16>() else {
         return Err(Error::TooSmall {
             needed: 16,
             got: bytes.len(),
         });
-    }
-    if &bytes[0..8] != SIGNATURE {
-        return Err(Error::InvalidSignature);
-    }
-    let xml_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-    // bytes[12..16] are reserved and ignored on read.
-    if xml_len > MAX_HEADER_LEN {
-        return Err(Error::HeaderTooLarge {
-            len: xml_len,
-            max: MAX_HEADER_LEN,
-        });
-    }
-    let end = 16 + xml_len;
+    };
+    let end = 16 + xml_len_from_preamble(preamble)?;
     if bytes.len() < end {
         return Err(Error::TooSmall {
             needed: end,
@@ -129,6 +152,59 @@ pub(crate) fn split_preamble(bytes: &[u8]) -> Result<(usize, usize)> {
         });
     }
     Ok((16, end))
+}
+
+/// Validate a 16-byte preamble (signature and length cap; bytes 12-15 are
+/// reserved and ignored) and return the declared XML length. The single home
+/// of these rules for the slice and reader entry points.
+fn xml_len_from_preamble(preamble: &[u8; 16]) -> Result<usize> {
+    if &preamble[0..8] != SIGNATURE {
+        return Err(Error::InvalidSignature);
+    }
+    let xml_len =
+        u32::from_le_bytes([preamble[8], preamble[9], preamble[10], preamble[11]]) as usize;
+    if xml_len > MAX_HEADER_LEN {
+        return Err(Error::HeaderTooLarge {
+            len: xml_len,
+            max: MAX_HEADER_LEN,
+        });
+    }
+    Ok(xml_len)
+}
+
+/// Read the preamble and exactly the declared XML bytes from `reader`,
+/// leaving it at the start of the attachment tail. Allocates at most
+/// [`MAX_HEADER_LEN`] bytes, and only after the declared length is validated.
+pub(crate) fn read_head<R: Read>(reader: &mut R) -> Result<([u8; 16], Vec<u8>)> {
+    let mut preamble = [0u8; 16];
+    let got = read_up_to(reader, &mut preamble)?;
+    if got < 16 {
+        return Err(Error::TooSmall { needed: 16, got });
+    }
+    let xml_len = xml_len_from_preamble(&preamble)?;
+    let mut xml = Vec::new();
+    reader.take(xml_len as u64).read_to_end(&mut xml)?;
+    if xml.len() < xml_len {
+        return Err(Error::TooSmall {
+            needed: 16 + xml_len,
+            got: 16 + xml.len(),
+        });
+    }
+    Ok((preamble, xml))
+}
+
+/// Fill `buf` as far as the stream allows and return the byte count.
+fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
 }
 
 /// A `<Property>` opened as a start tag, which may carry its value as child
