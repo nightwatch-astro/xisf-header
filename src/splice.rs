@@ -11,6 +11,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
+use atomic_write_file::AtomicWriteFile;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Writer;
 
@@ -79,7 +80,7 @@ pub(crate) fn update_stream<R: Read, W: Write>(
 }
 
 /// Streaming counterpart of [`update_file`]: the result is written to a
-/// sibling temp file and renamed over `path`, so memory stays bounded.
+/// uniquely named temp file beside `path` and committed over it, so memory stays bounded.
 pub(crate) fn update_file_streaming<P: AsRef<Path>>(
     path: P,
     edit: impl FnOnce(&mut Header) -> Result<()>,
@@ -390,57 +391,28 @@ fn validate_attachment_layout(
     Ok(ranges.iter().map(|r| r.1).max().unwrap_or(0))
 }
 
-/// Write `bytes` to `path` atomically via a sibling temp file + rename.
+/// Write `bytes` to `path` atomically: see [`atomic_replace`].
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let target = std::fs::canonicalize(path)?;
     atomic_replace(&target, |out| Ok(out.write_all(bytes)?))
 }
 
-/// Fill a sibling temp file through `fill`, then rename it over `target`.
-/// `target` must already be canonical, so the temp file lands in the real
-/// target's directory (same filesystem, so rename is atomic) and the rename
-/// replaces the target rather than a symlink to it. Preserves the target's
-/// unix permission mode and never leaves the temp file behind on failure.
+/// Fill a replacement for `target` through `fill`, then commit it over `target`.
+/// [`AtomicWriteFile`] writes a uniquely named temp file beside the target, fsyncs it,
+/// renames it over the target and (on Unix) fsyncs the directory, so a crash leaves the
+/// original intact. `target` must already be canonical, so the replacement lands in the real
+/// target's directory (same filesystem, so the rename is atomic) and replaces the target rather
+/// than a symlink to it. On Unix the target's mode (and, where the process may, its owner)
+/// carries over; an error while copying them fails the update. When `fill` fails, the temp file
+/// is dropped without a commit and removed, so a failure never leaves it behind.
 fn atomic_replace(
     target: &Path,
-    fill: impl FnOnce(&mut std::fs::File) -> Result<()>,
+    fill: impl FnOnce(&mut AtomicWriteFile) -> Result<()>,
 ) -> Result<()> {
-    let tmp_path = tmp_path_for(target);
-
-    let written = std::fs::File::create(&tmp_path)
-        .map_err(Error::from)
-        .and_then(|mut f| fill(&mut f));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(e);
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(target) {
-            // Best-effort: keep the original mode (e.g. don't widen 0600).
-            let _ = std::fs::set_permissions(
-                &tmp_path,
-                std::fs::Permissions::from_mode(meta.permissions().mode()),
-            );
-        }
-    }
-
-    if let Err(e) = std::fs::rename(&tmp_path, target) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(e.into());
-    }
+    let mut file = AtomicWriteFile::open(target)?;
+    fill(&mut file)?;
+    file.commit()?;
     Ok(())
-}
-
-/// A sibling temp path (`.<name>.tmp-<pid>`) for an atomic write-then-rename.
-fn tmp_path_for(path: &Path) -> std::path::PathBuf {
-    let file_name = path.file_name().unwrap_or_default();
-    let mut tmp_name = std::ffi::OsString::from(".");
-    tmp_name.push(file_name);
-    tmp_name.push(format!(".tmp-{}", std::process::id()));
-    path.with_file_name(tmp_name)
 }
 
 /// Render a single `<FITSKeyword .../>` element. Mirrors
