@@ -67,9 +67,7 @@ lanes:
   heavy:
     tier: heavy
     jobs: 1
-  supply-chain: {}
-  security: {}
-  secrets-scan: {}
+  static-checks: {}
   pr-title:
     events: [pull_request]
 # The merge queue runs every lane that belongs to it, whatever the paths say. Naming `force`

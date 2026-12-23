@@ -1,0 +1,12 @@
+{
+  "limit": 15,
+  "functions": {
+    "src/splice.rs::content_regions": 18
+  },
+  "grown": [
+    {
+      "reason": "first baseline",
+      "count": 1
+    }
+  ]
+}
