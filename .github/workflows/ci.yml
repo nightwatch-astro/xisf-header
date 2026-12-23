@@ -251,7 +251,7 @@ jobs:
   # the merge queue and a push (ci-lanes.yml force), and nightly in nightly.yml. Any other
   # pull_request run skips it, and ci-gate accepts the skip.
   # rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. On a release PR that
-  # gate also waits for the fuzz-head.yml run on the head commit on Linux and Windows
+  # gate also waits for the fuzz-head.yml run on the head commit on Linux
   # (actions: read lets it look the run up), for the supply-chain job, and for the MSRV check.
   heavy:
     needs: [plan, supply-chain]

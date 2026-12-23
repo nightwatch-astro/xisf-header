@@ -262,6 +262,120 @@ fn update_file_streaming_replaces_the_file_atomically() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+// ----- failures at the replace step -------------------------------------------
+
+type Edit = Box<dyn FnOnce(&mut Header) -> xisf_header::Result<()>>;
+type Update = fn(&std::path::Path, Edit) -> xisf_header::Result<()>;
+
+/// Both file-updating APIs, which share one replace path.
+fn file_updates() -> [(&'static str, Update); 2] {
+    [
+        ("update_file", |p, edit| Header::update_file(p, edit)),
+        ("update_file_streaming", |p, edit| {
+            Header::update_file_streaming(p, edit)
+        }),
+    ]
+}
+
+/// The sorted names in `dir`.
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A failure at the replace step, after the temp file is written: `path` becomes a non-empty
+/// directory while the edit runs, so the final rename over it fails on every OS. The update
+/// errors and leaves no temp file, and the directory holds exactly what it held before.
+#[test]
+fn failed_rename_leaves_no_temp_file() {
+    for (api, update) in file_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.xisf");
+        let aside = dir.path().join("aside.xisf");
+        let container = sample(&pattern(4096));
+        std::fs::write(&path, &container).unwrap();
+
+        let (swap_path, swap_aside) = (path.clone(), aside.clone());
+        let result = update(
+            &path,
+            Box::new(move |h| {
+                std::fs::rename(&swap_path, &swap_aside).unwrap();
+                std::fs::create_dir(&swap_path).unwrap();
+                std::fs::write(swap_path.join("keep"), b"keep").unwrap();
+                grow(h)
+            }),
+        );
+
+        assert!(matches!(result, Err(Error::Io(_))), "{api}: {result:?}");
+        assert_eq!(std::fs::read(&aside).unwrap(), container, "{api}");
+        assert_eq!(names(dir.path()), ["a.xisf", "aside.xisf"], "{api}");
+        assert_eq!(names(&path), ["keep"], "{api}");
+    }
+}
+
+/// Windows: a handle that denies delete sharing blocks the rename at the replace step. The
+/// update errors, the target keeps its bytes and the temp file is gone.
+#[cfg(windows)]
+#[test]
+fn blocked_rename_leaves_original_bytes_and_no_temp_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+
+    for (api, update) in file_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.xisf");
+        let container = sample(&pattern(4096));
+        std::fs::write(&path, &container).unwrap();
+
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let result = update(&path, Box::new(grow));
+        drop(held);
+
+        assert!(matches!(result, Err(Error::Io(_))), "{api}: {result:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), container, "{api}");
+        assert_eq!(
+            names(dir.path()),
+            ["a.xisf"],
+            "{api}: no temp file left behind"
+        );
+    }
+}
+
+/// The setuid and setgid bits of the target survive an update, as the base's write-then-chmod
+/// order kept them.
+#[cfg(unix)]
+#[test]
+fn update_keeps_setuid_and_setgid_bits() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (api, update) in file_updates() {
+        for mode in [0o2750, 0o4750] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.xisf");
+            std::fs::write(&path, sample(&pattern(64))).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            let set = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+            if set != mode {
+                eprintln!("skipped {mode:o}: the process cannot set it (it became {set:o})");
+                continue;
+            }
+
+            update(&path, Box::new(grow)).unwrap();
+
+            let after = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(after, mode, "{api}: special bits survive the update");
+        }
+    }
+}
+
 // ----- memory bound --------------------------------------------------------
 
 /// Reader that serves `head` and then `remaining` zero bytes without storing

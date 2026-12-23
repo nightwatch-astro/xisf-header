@@ -137,9 +137,11 @@ impl Header {
     /// data loss. Bytes between attachment blocks remain in their original
     /// order.
     ///
-    /// The write is atomic: a sibling temp file is renamed over the target.
-    /// It follows symlinks, keeping a symlinked path pointed at the same target,
-    /// and preserves the target's unix permission mode.
+    /// The write is atomic: a sibling temp file is fsynced and renamed over
+    /// the target. It follows symlinks, keeping a symlinked path pointed at the
+    /// same target, and preserves the target's unix permission mode (special
+    /// bits included). On Unix the directory is fsynced after the rename; that
+    /// sync is best effort and its failure is not reported.
     ///
     /// # Errors
     ///
@@ -224,9 +226,10 @@ impl Header {
 
     /// Like [`update_file`](Self::update_file), but streams: the file is never
     /// read fully into memory, so a multi-GB XISF is updated in bounded
-    /// memory. The new file is written to a sibling temp file and renamed over
-    /// `path` (symlinks and permissions are handled as in `update_file`); on
-    /// any error the original is left untouched.
+    /// memory. The new file is written to a sibling temp file, fsynced and
+    /// renamed over `path` (symlinks, permissions and the directory sync are
+    /// handled as in `update_file`); on any error the original is left
+    /// untouched.
     ///
     /// # Errors
     ///

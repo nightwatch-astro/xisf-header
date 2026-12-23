@@ -9,9 +9,13 @@
 # holds the Bolero harnesses, and a pull request never runs that binary.
 # Dispatch and the nightly schedule run every test.
 #
+# Only the file-update path differs per OS (it replaces files through a tempfile rename; the
+# parser has no OS-specific code), so Windows runs only the tests that write files
+# (windows-update). heavy-gate needs it, so the merge queue fails when it fails.
+#
 # A release PR still certifies the harnesses on the exact head: exact-head-fuzz waits for the
-# fuzz-head.yml run on that commit (a push run, outside the pull_request event) on Linux and
-# Windows, and heavy-gate needs that job. Two more checks certify the head: msrv (a locked,
+# fuzz-head.yml run on that commit (a push run, outside the pull_request event) on Linux, and
+# heavy-gate needs that job. Two more checks certify the head: msrv (a locked,
 # all-features cargo check on the rust-version in Cargo.toml) and the supply-chain job of the
 # calling run (heavy-gate reads its result). A release PR is one whose branch starts
 # release-please-- and whose author is the release App, as the planner reads it.
@@ -110,6 +114,46 @@ jobs:
       - name: Package
         run: cargo package --locked
 
+  # The tests that write files, on Windows. Header::update_file and update_file_streaming replace
+  # the file through a tempfile rename, and Windows differs underneath: canonicalize returns \\?\
+  # paths, a rename over an existing file has its own rules, and an open handle blocks the rename.
+  # The parser and the rest of the suite have no OS-specific code and run on Linux (release-verify).
+  windows-update:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-D warnings"
+      # No incremental artifacts.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@788846eab4f001dc2728fefd84ce406f16c8dcc2 # v3.5.1
+        with:
+          install: none
+          cargo-tools: cargo-nextest
+
+      # These binaries call Header::update_file or update_file_streaming on a path:
+      # integration_xisf (including the symlink and mode test), stream (update_file_streaming),
+      # errors, geometry, roundtrip and proptest_splice.
+      - name: File-update tests
+        run: cargo nextest run --profile ci --locked --all-features --test integration_xisf --test stream --test errors --test geometry --test roundtrip --test proptest_splice
+
   # The declared minimum Rust: a locked, all-features check and build on the head commit. The
   # toolchain is read from rust-version in Cargo.toml, so the two cannot drift apart. The committed
   # Cargo.lock resolves on that Rust (checked at the pinned rust-version), so --locked applies.
@@ -159,11 +203,12 @@ jobs:
           cargo build --locked
 
   # Certifies fuzz_parse on the exact head of a release PR without running it in the pull_request
-  # event. fuzz-head.yml runs it on Linux and Windows on the head commit when release-please
-  # pushes the branch. This job waits for that run and for a successful job on each of the two
-  # platforms, so heavy / heavy-gate (which rc-gate reads) stays pending until all pass and fails
-  # when any leg fails, is missing or never appears. Any other event has nothing to wait for: the
-  # merge queue, a push, a dispatch and nightly run fuzz_parse themselves.
+  # event. fuzz-head.yml runs it on Linux on the head commit when release-please pushes the
+  # branch (parser fuzzing does not depend on the OS). This job waits for that run and for its
+  # successful Linux job, so heavy / heavy-gate (which rc-gate reads) stays pending until it
+  # passes and fails when the leg fails, is missing or never appears. Any other event has nothing
+  # to wait for: the merge queue, a push, a dispatch and nightly run fuzz_parse themselves
+  # (release-verify).
   exact-head-fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -186,7 +231,7 @@ jobs:
             echo "Not a release PR: nothing to wait for."
             exit 0
           fi
-          legs=("fuzz (ubuntu-latest)" "fuzz (windows-latest)")
+          legs=("fuzz (ubuntu-latest)")
           started=$SECONDS
           while :; do
             row=$(gh api "repos/$REPO/actions/workflows/fuzz-head.yml/runs?head_sha=$HEAD_SHA&per_page=30" \
@@ -210,7 +255,7 @@ jobs:
                 if [ "$missing" -ne 0 ]; then
                   exit 1
                 fi
-                echo "fuzz_parse passed on Linux and Windows on $HEAD_SHA: $url"
+                echo "fuzz_parse passed on Linux on $HEAD_SHA: $url"
                 exit 0
               fi
               echo "fuzz-head is $status on $HEAD_SHA: $url"
@@ -230,7 +275,7 @@ jobs:
   # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
   heavy-gate:
     if: ${{ always() }}
-    needs: [release-verify, msrv, exact-head-fuzz]
+    needs: [release-verify, windows-update, msrv, exact-head-fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
