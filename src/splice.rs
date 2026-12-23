@@ -8,6 +8,7 @@
 //! every other byte — unmodeled XML, whitespace, the attached data block —
 //! untouched.
 
+use std::io::{Read, Write};
 use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
@@ -19,6 +20,10 @@ use crate::keyword::FitsKeyword;
 use crate::property::Property;
 use crate::reader::{self, AttachmentInfo, ImageInfo};
 use crate::value::Value;
+
+/// Buffer size for copying the attachment tail; the only per-file allocation
+/// besides the XML header (itself capped at `MAX_HEADER_LEN`).
+const COPY_CHUNK: usize = 64 * 1024;
 
 const INFALLIBLE: &str = "writing XML to an in-memory buffer cannot fail";
 
@@ -38,8 +43,85 @@ pub(crate) fn update_file<P: AsRef<Path>>(
 ) -> Result<()> {
     let path = path.as_ref();
     let original = std::fs::read(path)?;
-    let (xml_start, xml_end) = reader::split_preamble(&original)?;
-    let xml_full = std::str::from_utf8(&original[xml_start..xml_end])?;
+    let (_, xml_end) = reader::split_preamble(&original)?;
+    let preamble = original[..16]
+        .try_into()
+        .expect("split_preamble checked 16 bytes");
+    let (mut out, _) = rebuild_head(
+        &preamble,
+        &original[16..xml_end],
+        Some(original.len()),
+        edit,
+    )?;
+    out.extend_from_slice(&original[xml_end..]);
+    atomic_write(path, &out)
+}
+
+/// Stream an update from `source` to `dest`: only the preamble and XML are
+/// buffered; the attachment tail is copied in bounded chunks. See
+/// [`crate::Header::update_stream`] for the public contract.
+pub(crate) fn update_stream<R: Read, W: Write>(
+    mut source: R,
+    mut dest: W,
+    edit: impl FnOnce(&mut Header) -> Result<()>,
+) -> Result<()> {
+    let (preamble, xml) = reader::read_head(&mut source)?;
+    let xml_end = 16 + xml.len();
+    let (head, max_end) = rebuild_head(&preamble, &xml, None, edit)?;
+    dest.write_all(&head)?;
+    let tail = copy_bounded(&mut source, &mut dest)?;
+    // Bounds can only be checked against the real length once it is known.
+    if xml_end + tail < max_end {
+        return Err(attachment_out_of_bounds());
+    }
+    dest.flush()?;
+    Ok(())
+}
+
+/// Streaming counterpart of [`update_file`]: the result is written to a
+/// sibling temp file and renamed over `path`, so memory stays bounded.
+pub(crate) fn update_file_streaming<P: AsRef<Path>>(
+    path: P,
+    edit: impl FnOnce(&mut Header) -> Result<()>,
+) -> Result<()> {
+    let target = std::fs::canonicalize(path.as_ref())?;
+    let source = std::fs::File::open(&target)?;
+    atomic_replace(&target, |out| update_stream(source, out, edit))
+}
+
+fn attachment_out_of_bounds() -> Error {
+    Error::Unsupported("attachment location/size is out of bounds".to_owned())
+}
+
+/// Copy `source` to `dest` through one fixed buffer, returning the byte count.
+fn copy_bounded<R: Read, W: Write>(source: &mut R, dest: &mut W) -> Result<usize> {
+    let mut buf = vec![0u8; COPY_CHUNK];
+    let mut total = 0;
+    loop {
+        match source.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => {
+                dest.write_all(&buf[..n])?;
+                total += n;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Apply `edit` to the header in `xml_raw` and return the new preamble + XML
+/// bytes, plus the end offset the original attachments require of the file.
+/// `total_len` is the original file length when known, so attachment bounds
+/// are checked up front; a streaming caller passes `None` and checks later.
+fn rebuild_head(
+    preamble: &[u8; 16],
+    xml_raw: &[u8],
+    total_len: Option<usize>,
+    edit: impl FnOnce(&mut Header) -> Result<()>,
+) -> Result<(Vec<u8>, usize)> {
+    let xml_end = 16 + xml_raw.len();
+    let xml_full = std::str::from_utf8(xml_raw)?;
 
     // quick_xml strips a leading UTF-8 BOM and reports byte positions relative
     // to the post-BOM content, so all recorded spans must index the same
@@ -51,7 +133,7 @@ pub(crate) fn update_file<P: AsRef<Path>>(
     } else {
         0
     };
-    let bom = &original[xml_start..xml_start + bom_len];
+    let bom = &xml_raw[..bom_len];
     let xml = &xml_full[bom_len..];
 
     let (before, index) = reader::parse_xml_with_index(xml)?;
@@ -73,7 +155,7 @@ pub(crate) fn update_file<P: AsRef<Path>>(
         .iter()
         .map(|r| r.bytes.len() as isize - (r.end - r.start) as isize)
         .sum();
-    validate_attachment_layout(&image.attachments, xml_end, &original)?;
+    let max_end = validate_attachment_layout(&image.attachments, xml_end, total_len)?;
     if content_delta != 0 {
         regions.extend(relocate_attachments(content_delta, &image.attachments)?);
         regions.sort_by_key(|r| r.start);
@@ -82,7 +164,22 @@ pub(crate) fn update_file<P: AsRef<Path>>(
     validate_regions(&regions, xml_bytes.len())?;
 
     let new_xml = splice(xml_bytes, &regions);
-    write_container(path, &original, xml_start, xml_end, bom, &image, &new_xml)
+    // The attachment tail (data blocks and any gaps between them) is copied
+    // verbatim after the new header, so every offset shifts by the same delta.
+    let header_len = bom.len() + new_xml.len();
+    let mut head = Vec::with_capacity(16 + header_len);
+    head.extend_from_slice(&preamble[0..8]);
+    head.extend_from_slice(
+        &u32::try_from(header_len)
+            .map_err(|_| {
+                Error::Unsupported("rewritten XML header exceeds the supported length".to_owned())
+            })?
+            .to_le_bytes(),
+    );
+    head.extend_from_slice(&preamble[12..16]);
+    head.extend_from_slice(bom);
+    head.extend_from_slice(&new_xml);
+    Ok((head, max_end))
 }
 
 /// Build every region except the (possibly unnecessary) attachment-offset
@@ -268,17 +365,15 @@ fn splice(xml: &[u8], regions: &[Region]) -> Vec<u8> {
 fn validate_attachment_layout(
     attachments: &[AttachmentInfo],
     xml_end: usize,
-    original: &[u8],
-) -> Result<()> {
+    total_len: Option<usize>,
+) -> Result<usize> {
     let mut ranges = Vec::with_capacity(attachments.len());
     for attachment in attachments {
         let end = attachment
             .offset
             .checked_add(attachment.size)
-            .filter(|&end| end <= original.len())
-            .ok_or_else(|| {
-                Error::Unsupported("attachment location/size is out of bounds".to_owned())
-            })?;
+            .filter(|&end| total_len.is_none_or(|len| end <= len))
+            .ok_or_else(attachment_out_of_bounds)?;
         if attachment.offset < xml_end {
             return Err(Error::Unsupported(
                 "attachment offset overlaps the XML header".to_owned(),
@@ -292,67 +387,38 @@ fn validate_attachment_layout(
             "attachment data blocks overlap".to_owned(),
         ));
     }
-    Ok(())
+    Ok(ranges.iter().map(|r| r.1).max().unwrap_or(0))
 }
-/// Assemble the final container and move each attachment block unchanged.
-fn write_container(
-    path: &Path,
-    original: &[u8],
-    xml_start: usize,
-    xml_end: usize,
-    bom: &[u8],
-    image: &ImageInfo,
-    new_xml: &[u8],
-) -> Result<()> {
-    let mut attachments: Vec<_> = image
-        .attachments
-        .iter()
-        .map(|attachment| (attachment.offset, attachment.offset + attachment.size))
-        .collect();
-    attachments.sort_unstable_by_key(|&(start, _)| start);
 
-    let mut out = Vec::with_capacity(16 + bom.len() + new_xml.len() + original.len() - xml_end);
-    out.extend_from_slice(&original[0..8]);
-    let header_len = bom.len() + new_xml.len();
-    out.extend_from_slice(
-        &u32::try_from(header_len)
-            .map_err(|_| {
-                Error::Unsupported("rewritten XML header exceeds the supported length".to_owned())
-            })?
-            .to_le_bytes(),
-    );
-    out.extend_from_slice(&original[12..xml_start]);
-    out.extend_from_slice(bom);
-    out.extend_from_slice(new_xml);
-    let mut cursor = xml_end;
-    for (start, end) in attachments {
-        out.extend_from_slice(&original[cursor..start]);
-        out.extend_from_slice(&original[start..end]);
-        cursor = end;
-    }
-    out.extend_from_slice(&original[cursor..]);
-    atomic_write(path, &out)
-}
 /// Write `bytes` to `path` atomically via a sibling temp file + rename.
-/// Follows symlinks (resolves `path` to its canonical target and replaces
-/// that, so a symlink stays a symlink), preserves the target's unix
-/// permission mode, and never leaves the temp file behind on failure.
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    // canonicalize resolves symlinks so the temp file lands in the real
-    // target's directory (same filesystem, so rename is atomic) and the
-    // rename replaces the target rather than the symlink itself.
     let target = std::fs::canonicalize(path)?;
-    let tmp_path = tmp_path_for(&target);
+    atomic_replace(&target, |out| Ok(out.write_all(bytes)?))
+}
 
-    if let Err(e) = std::fs::write(&tmp_path, bytes) {
+/// Fill a sibling temp file through `fill`, then rename it over `target`.
+/// `target` must already be canonical, so the temp file lands in the real
+/// target's directory (same filesystem, so rename is atomic) and the rename
+/// replaces the target rather than a symlink to it. Preserves the target's
+/// unix permission mode and never leaves the temp file behind on failure.
+fn atomic_replace(
+    target: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> Result<()>,
+) -> Result<()> {
+    let tmp_path = tmp_path_for(target);
+
+    let written = std::fs::File::create(&tmp_path)
+        .map_err(Error::from)
+        .and_then(|mut f| fill(&mut f));
+    if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp_path);
-        return Err(e.into());
+        return Err(e);
     }
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(&target) {
+        if let Ok(meta) = std::fs::metadata(target) {
             // Best-effort: keep the original mode (e.g. don't widen 0600).
             let _ = std::fs::set_permissions(
                 &tmp_path,
@@ -361,7 +427,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         }
     }
 
-    if let Err(e) = std::fs::rename(&tmp_path, &target) {
+    if let Err(e) = std::fs::rename(&tmp_path, target) {
         let _ = std::fs::remove_file(&tmp_path);
         return Err(e.into());
     }
