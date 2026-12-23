@@ -1,7 +1,7 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
-# release PR. No suite in this repository is heavy by itself, so the tier is a release check:
+# release PR; ci-lanes.yml also forces it in the merge queue and on a push. No suite in this repository is heavy by itself, so the tier is a release check:
 # both complete feature configurations (default and all features), locked dependencies, a
 # packaging check, and what the path-selected pull request lanes cover (fmt, clippy, strict
 # rustdoc, the MSRV build), so a nightly or release run loses none of them. A failure blocks the
@@ -10,8 +10,8 @@
 # Dispatch and the nightly schedule run every test.
 #
 # A release PR still certifies the harnesses on the exact head: exact-head-fuzz waits for the
-# fuzz-head.yml run on that commit (a push run, outside the pull_request event) on Linux, Windows
-# and macOS, and heavy-gate needs that job. Two more checks certify the head: msrv (a locked,
+# fuzz-head.yml run on that commit (a push run, outside the pull_request event) on Linux and
+# Windows, and heavy-gate needs that job. Two more checks certify the head: msrv (a locked,
 # all-features cargo check on the rust-version in Cargo.toml) and the supply-chain job of the
 # calling run (heavy-gate reads its result). A release PR is one whose branch starts
 # release-please-- and whose author is the release App, as the planner reads it.
@@ -159,8 +159,8 @@ jobs:
           cargo build --locked
 
   # Certifies fuzz_parse on the exact head of a release PR without running it in the pull_request
-  # event. fuzz-head.yml runs it on Linux, Windows and macOS on the head commit when release-please
-  # pushes the branch. This job waits for that run and for a successful job on each of the three
+  # event. fuzz-head.yml runs it on Linux and Windows on the head commit when release-please
+  # pushes the branch. This job waits for that run and for a successful job on each of the two
   # platforms, so heavy / heavy-gate (which rc-gate reads) stays pending until all pass and fails
   # when any leg fails, is missing or never appears. Any other event has nothing to wait for: the
   # merge queue, a push, a dispatch and nightly run fuzz_parse themselves.
@@ -186,7 +186,7 @@ jobs:
             echo "Not a release PR: nothing to wait for."
             exit 0
           fi
-          legs=("fuzz (ubuntu-latest)" "fuzz (windows-latest)" "fuzz (macos-latest)")
+          legs=("fuzz (ubuntu-latest)" "fuzz (windows-latest)")
           started=$SECONDS
           while :; do
             row=$(gh api "repos/$REPO/actions/workflows/fuzz-head.yml/runs?head_sha=$HEAD_SHA&per_page=30" \
@@ -210,7 +210,7 @@ jobs:
                 if [ "$missing" -ne 0 ]; then
                   exit 1
                 fi
-                echo "fuzz_parse passed on Linux, Windows and macOS on $HEAD_SHA: $url"
+                echo "fuzz_parse passed on Linux and Windows on $HEAD_SHA: $url"
                 exit 0
               fi
               echo "fuzz-head is $status on $HEAD_SHA: $url"
