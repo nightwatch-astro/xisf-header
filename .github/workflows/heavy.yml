@@ -9,7 +9,7 @@
 # holds the Bolero harnesses, and a pull request never runs that binary.
 # Dispatch and the nightly schedule run every test.
 #
-# Only the file-update path differs per OS (it replaces files through atomic-write-file; the
+# Only the file-update path differs per OS (it replaces files through a tempfile rename; the
 # parser has no OS-specific code), so Windows runs only the tests that write files
 # (windows-update). heavy-gate needs it, so the merge queue fails when it fails.
 #
@@ -115,7 +115,7 @@ jobs:
         run: cargo package --locked
 
   # The tests that write files, on Windows. Header::update_file and update_file_streaming replace
-  # the file through atomic-write-file, and Windows differs underneath: canonicalize returns \\?\
+  # the file through a tempfile rename, and Windows differs underneath: canonicalize returns \\?\
   # paths, a rename over an existing file has its own rules, and an open handle blocks the rename.
   # The parser and the rest of the suite have no OS-specific code and run on Linux (release-verify).
   windows-update:

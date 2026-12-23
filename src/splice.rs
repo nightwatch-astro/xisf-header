@@ -11,7 +11,6 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
-use atomic_write_file::AtomicWriteFile;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Writer;
 
@@ -80,7 +79,7 @@ pub(crate) fn update_stream<R: Read, W: Write>(
 }
 
 /// Streaming counterpart of [`update_file`]: the result is written to a
-/// uniquely named temp file beside `path` and committed over it, so memory stays bounded.
+/// uniquely named temp file beside `path` and renamed over it, so memory stays bounded.
 pub(crate) fn update_file_streaming<P: AsRef<Path>>(
     path: P,
     edit: impl FnOnce(&mut Header) -> Result<()>,
@@ -397,23 +396,72 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     atomic_replace(&target, |out| Ok(out.write_all(bytes)?))
 }
 
-/// Fill a replacement for `target` through `fill`, then commit it over `target`.
-/// [`AtomicWriteFile`] writes a uniquely named temp file beside the target, fsyncs it,
-/// renames it over the target and (on Unix) fsyncs the directory, so a crash leaves the
-/// original intact. `target` must already be canonical, so the replacement lands in the real
-/// target's directory (same filesystem, so the rename is atomic) and replaces the target rather
-/// than a symlink to it. On Unix the target's mode (and, where the process may, its owner)
-/// carries over; an error while copying them fails the update. When `fill` fails, the temp file
-/// is dropped without a commit and removed, so a failure never leaves it behind.
+/// Fill a replacement for `target` through `fill`, then rename it over `target`.
+/// `target` must already be canonical, so the temp file lands in the real target's
+/// directory (same filesystem, so the rename is atomic) and the rename replaces the target
+/// rather than a symlink to it.
+///
+/// [`tempfile::NamedTempFile`] creates a uniquely named temp file there and deletes it unless
+/// the rename succeeds. `fill` writes it, the target's mode is copied on Unix (every bit, so
+/// setuid, setgid and sticky survive; best effort, as before), the file is fsynced, and only
+/// then is it renamed over the target (on Windows a replacing `MoveFileExW`). Any failure
+/// before the rename returns `Err`, leaves the original untouched and leaves no temp file; a
+/// failed rename does the same, so a caller never sees `Err` for a file that changed.
+///
+/// After a successful rename, on Unix, the directory is fsynced so the rename is durable. That
+/// sync is best effort and its error is dropped: the replace has already happened, and
+/// returning `Err` would wrongly report the file as unchanged. Ownership is not copied.
 fn atomic_replace(
     target: &Path,
-    fill: impl FnOnce(&mut AtomicWriteFile) -> Result<()>,
+    fill: impl FnOnce(&mut std::fs::File) -> Result<()>,
 ) -> Result<()> {
-    let mut file = AtomicWriteFile::open(target)?;
-    fill(&mut file)?;
-    file.commit()?;
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .map_or_else(|| "xisf-header".into(), |n| n.to_string_lossy());
+
+    // Guarded from creation: every `?` below drops `tmp`, which deletes it.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(&format!(".{name}."))
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    fill(tmp.as_file_mut())?;
+    copy_mode(target, tmp.as_file());
+    tmp.as_file().sync_all()?;
+    // On failure, `PersistError` drops its file handle and with it the temp file.
+    tmp.persist(target).map_err(|e| e.error)?;
+    sync_dir(dir);
     Ok(())
 }
+
+/// Copy `src`'s permissions, special bits included, onto the open file `dst`. Best effort, as
+/// the splice always did: a failure keeps the temp file's own mode.
+#[cfg(unix)]
+fn copy_mode(src: &Path, dst: &std::fs::File) {
+    if let Ok(meta) = std::fs::metadata(src) {
+        let _ = dst.set_permissions(meta.permissions());
+    }
+}
+
+/// No-op off Unix: the file keeps the mode the temp file was created with.
+#[cfg(not(unix))]
+fn copy_mode(_src: &Path, _dst: &std::fs::File) {}
+
+/// Best-effort fsync of `dir` after the rename. The error is ignored on purpose: the replace
+/// has already happened, so returning `Err` would wrongly report the file as unchanged.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) {
+    if let Ok(dir) = std::fs::File::open(dir) {
+        let _ = dir.sync_all();
+    }
+}
+
+/// No-op off Unix: Windows has no directory fsync.
+#[cfg(not(unix))]
+fn sync_dir(_dir: &Path) {}
 
 /// Render a single `<FITSKeyword .../>` element. Mirrors
 /// [`crate::writer::Header::render_xml`]'s keyword rendering — kept in sync

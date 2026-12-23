@@ -14,10 +14,10 @@ categories = ["parsing", "encoding", "science"]
 publish = true
 
 [dependencies]
-atomic-write-file = "0.3"
 quick-xml = "0.42"
 serde = { version = "1.0.228", features = ["derive"], optional = true }
 skymath = "0.7.0"
+tempfile = "3"
 thiserror = "2.0.18"
 time = { version = "0.3.41", features = ["parsing", "formatting"] }
 
