@@ -12,6 +12,9 @@ readme = "README.md"
 keywords = ["xisf", "fits", "astronomy", "header", "astrophotography"]
 categories = ["parsing", "encoding", "science"]
 publish = true
+# The published package carries the crate itself plus docs/guide.md, which lib.rs
+# renders via include_str!. A new directory never ships by default.
+include = ["/src/**", "/docs/guide.md", "/Cargo.toml", "/README.md", "/LICENSE*", "/CHANGELOG.md"]
 
 [dependencies]
 quick-xml = "0.42"
