@@ -264,111 +264,131 @@ fn parse_xml(xml: &str) -> Result<Header> {
 /// byte-exact update (see [`crate::splice`]).
 pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
     let mut reader = Reader::from_str(xml);
-    let mut header = Header::new();
-    let mut open_property: Option<OpenProperty> = None;
-    let mut keyword_spans = Vec::new();
-    let mut property_spans = Vec::new();
-
-    let mut image_count = 0usize;
-    let mut image_end_start: Option<usize> = None;
-    let mut locations: Vec<(bool, AttachmentInfo)> = Vec::new();
+    let mut builder = IndexBuilder::default();
 
     loop {
         let start = reader.buffer_position() as usize;
         let event = reader.read_event()?;
         let end = reader.buffer_position() as usize;
         match event {
-            Event::Empty(e) => {
-                let local = e.local_name();
-                let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case("Image") {
-                    image_count += 1;
-                    header.geometry.observe_image(|| image_geometry_attr(&e));
-                }
-                if !tag.eq_ignore_ascii_case("FITSKeyword") {
-                    record_location(xml, start, end, tag, &mut locations);
-                }
-                if tag.eq_ignore_ascii_case("FITSKeyword") {
-                    if let Some(kw) = parse_keyword(&e)? {
-                        header.keywords.push(kw);
-                        keyword_spans.push((start, end));
-                    }
-                } else if tag.eq_ignore_ascii_case("Property") {
-                    let (id, prop, _) = parse_property(&e)?;
-                    if let Some(id) = id {
-                        property_spans.push((id.clone(), start, end));
-                        header.properties.insert(id, prop);
-                    }
-                }
-            }
-            Event::Start(e) => {
-                let local = e.local_name();
-                let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case("Image") {
-                    image_count += 1;
-                    header.geometry.observe_image(|| image_geometry_attr(&e));
-                }
-                if !tag.eq_ignore_ascii_case("FITSKeyword") {
-                    record_location(xml, start, end, tag, &mut locations);
-                }
-                if tag.eq_ignore_ascii_case("FITSKeyword") {
-                    if let Some(kw) = parse_keyword(&e)? {
-                        header.keywords.push(kw);
-                        keyword_spans.push((start, end));
-                    }
-                } else if tag.eq_ignore_ascii_case("Property") {
-                    let (id, prop, has_value_attr) = parse_property(&e)?;
-                    open_property = Some(OpenProperty {
-                        id,
-                        prop,
-                        has_value_attr,
-                        span_start: start,
-                    });
-                }
-            }
+            Event::Empty(e) => builder.empty_element(xml, &e, start, end)?,
+            Event::Start(e) => builder.start_element(xml, &e, start, end)?,
             Event::Text(t) => {
-                if let Some(open) = open_property.as_mut() {
-                    if !open.has_value_attr {
-                        let text = t.xml_content(XmlVersion::Implicit1_0);
-                        open.prop.value.push_str(&text);
-                    }
+                if let Some(value) = builder.property_text_target() {
+                    value.push_str(&t.xml_content(XmlVersion::Implicit1_0));
                 }
             }
             Event::CData(c) => {
-                if let Some(open) = open_property.as_mut() {
-                    if !open.has_value_attr {
-                        open.prop.value.push_str(&c);
-                    }
+                if let Some(value) = builder.property_text_target() {
+                    value.push_str(&c);
                 }
             }
-            Event::End(e) => {
-                let local = e.local_name();
-                let tag = local.as_ref();
-                if tag.eq_ignore_ascii_case("Property") {
-                    if let Some(open) = open_property.take() {
-                        if let Some(id) = open.id {
-                            property_spans.push((id.clone(), open.span_start, end));
-                            header.properties.insert(id, open.prop);
-                        }
-                    }
-                } else if tag.eq_ignore_ascii_case("Image") {
-                    image_end_start = Some(start);
-                }
-            }
+            Event::End(e) => builder.end_element(e.local_name().as_ref(), start, end),
             Event::Eof => break,
             _ => {}
         }
     }
 
-    let image = resolve_image(image_count, locations, image_end_start);
-    Ok((
-        header,
-        XmlIndex {
-            keyword_spans,
-            property_spans,
-            image,
-        },
-    ))
+    Ok(builder.finish())
+}
+
+/// State accumulated while walking the header XML in [`parse_xml_with_index`].
+#[derive(Default)]
+struct IndexBuilder {
+    header: Header,
+    open_property: Option<OpenProperty>,
+    keyword_spans: Vec<(usize, usize)>,
+    property_spans: Vec<(String, usize, usize)>,
+    image_count: usize,
+    image_end_start: Option<usize>,
+    locations: Vec<(bool, AttachmentInfo)>,
+}
+
+impl IndexBuilder {
+    /// Work shared by empty and start tags: count `<Image>`, record attachment
+    /// locations and collect `<FITSKeyword>`s. Returns whether the element is a
+    /// `<Property>`, which the caller then reads.
+    fn observe_open_tag(
+        &mut self,
+        xml: &str,
+        e: &BytesStart,
+        start: usize,
+        end: usize,
+    ) -> Result<bool> {
+        let local = e.local_name();
+        let tag = local.as_ref();
+        if tag.eq_ignore_ascii_case("Image") {
+            self.image_count += 1;
+            self.header
+                .geometry
+                .observe_image(|| image_geometry_attr(e));
+        }
+        if tag.eq_ignore_ascii_case("FITSKeyword") {
+            if let Some(kw) = parse_keyword(e)? {
+                self.header.keywords.push(kw);
+                self.keyword_spans.push((start, end));
+            }
+            return Ok(false);
+        }
+        record_location(xml, start, end, tag, &mut self.locations);
+        Ok(tag.eq_ignore_ascii_case("Property"))
+    }
+
+    fn empty_element(&mut self, xml: &str, e: &BytesStart, start: usize, end: usize) -> Result<()> {
+        if self.observe_open_tag(xml, e, start, end)? {
+            let (id, prop, _) = parse_property(e)?;
+            if let Some(id) = id {
+                self.property_spans.push((id.clone(), start, end));
+                self.header.properties.insert(id, prop);
+            }
+        }
+        Ok(())
+    }
+
+    fn start_element(&mut self, xml: &str, e: &BytesStart, start: usize, end: usize) -> Result<()> {
+        if self.observe_open_tag(xml, e, start, end)? {
+            let (id, prop, has_value_attr) = parse_property(e)?;
+            self.open_property = Some(OpenProperty {
+                id,
+                prop,
+                has_value_attr,
+                span_start: start,
+            });
+        }
+        Ok(())
+    }
+
+    /// Where child text (or CDATA) goes: the value of an open `<Property>` that has no `value`
+    /// attribute. `None` elsewhere, so callers decode text only when it is kept.
+    fn property_text_target(&mut self) -> Option<&mut String> {
+        let open = self.open_property.as_mut()?;
+        (!open.has_value_attr).then_some(&mut open.prop.value)
+    }
+
+    fn end_element(&mut self, tag: &str, start: usize, end: usize) {
+        if tag.eq_ignore_ascii_case("Property") {
+            if let Some(open) = self.open_property.take() {
+                if let Some(id) = open.id {
+                    self.property_spans.push((id.clone(), open.span_start, end));
+                    self.header.properties.insert(id, open.prop);
+                }
+            }
+        } else if tag.eq_ignore_ascii_case("Image") {
+            self.image_end_start = Some(start);
+        }
+    }
+
+    fn finish(self) -> (Header, XmlIndex) {
+        let image = resolve_image(self.image_count, self.locations, self.image_end_start);
+        (
+            self.header,
+            XmlIndex {
+                keyword_spans: self.keyword_spans,
+                property_spans: self.property_spans,
+                image,
+            },
+        )
+    }
 }
 
 /// Record attachment locations on non-FITSKeyword elements. FITSKeyword
@@ -456,27 +476,36 @@ fn find_attr_value_span(tag: &[u8], attr_name: &[u8]) -> Option<(usize, usize)> 
             continue;
         }
         let before_ok = i == 0 || tag[i - 1].is_ascii_whitespace();
-        let mut j = i + attr_name.len();
         if before_ok {
-            while j < tag.len() && tag[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            if j < tag.len() && tag[j] == b'=' {
-                j += 1;
-                while j < tag.len() && tag[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if let Some(&quote) = tag.get(j).filter(|&&b| b == b'"' || b == b'\'') {
-                    let value_start = j + 1;
-                    if let Some(rel_end) = tag[value_start..].iter().position(|&b| b == quote) {
-                        return Some((value_start, value_start + rel_end));
-                    }
-                }
+            if let Some(span) = quoted_value_after_name(tag, i + attr_name.len()) {
+                return Some(span);
             }
         }
         i += attr_name.len();
     }
     None
+}
+
+/// The span of a quoted value (excluding quotes) in `tag`, where `name_end`
+/// is just past the attribute name: `ws* = ws* ("…" | '…')`.
+fn quoted_value_after_name(tag: &[u8], name_end: usize) -> Option<(usize, usize)> {
+    let eq = skip_ascii_whitespace(tag, name_end);
+    if tag.get(eq) != Some(&b'=') {
+        return None;
+    }
+    let quote_at = skip_ascii_whitespace(tag, eq + 1);
+    let quote = *tag.get(quote_at).filter(|&&b| b == b'"' || b == b'\'')?;
+    let value_start = quote_at + 1;
+    let rel_end = tag[value_start..].iter().position(|&b| b == quote)?;
+    Some((value_start, value_start + rel_end))
+}
+
+/// The index of the first non-whitespace byte of `tag` at or after `from`.
+fn skip_ascii_whitespace(tag: &[u8], from: usize) -> usize {
+    tag[from.min(tag.len())..]
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .map_or(tag.len(), |n| from.min(tag.len()) + n)
 }
 
 /// Read a `<FITSKeyword name= value= comment=>` element. An element without a
@@ -708,5 +737,124 @@ mod tests {
         assert_eq!(h.get_i64("GAIN").unwrap(), Some(100));
         // Properties are collected wherever they appear in the header.
         assert_eq!(h.property("XISF:CreatorApplication"), Some("PixInsight"));
+    }
+
+    #[test]
+    fn index_records_element_spans_and_the_image_insertion_point() {
+        let xml = concat!(
+            r#"<xisf><Property id="A" type="String" value="x"/>"#,
+            r#"<Property id="B" type="String">hello<![CDATA[ world]]></Property>"#,
+            r#"<Property id="C" type="String" value="attr">ignored text</Property>"#,
+            r#"<Property type="String">nameless</Property>"#,
+            r#"<FITSKeyword name="K" value="1" comment=""/>"#,
+            r#"<FITSKeyword value="2" comment="nameless"/>"#,
+            r#"<Image location="attachment:10:20"><FITSKeyword name="L" value="3" comment=""/></Image></xisf>"#,
+        );
+        let (header, index) = parse_xml_with_index(xml).unwrap();
+
+        let keyword_slices: Vec<&str> = index
+            .keyword_spans
+            .iter()
+            .map(|&(s, e)| &xml[s..e])
+            .collect();
+        assert_eq!(
+            keyword_slices,
+            [
+                r#"<FITSKeyword name="K" value="1" comment=""/>"#,
+                r#"<FITSKeyword name="L" value="3" comment=""/>"#,
+            ]
+        );
+        assert_eq!(header.keywords().len(), 2);
+
+        let property_slices: Vec<(&str, &str)> = index
+            .property_spans
+            .iter()
+            .map(|(id, s, e)| (id.as_str(), &xml[*s..*e]))
+            .collect();
+        assert_eq!(
+            property_slices,
+            [
+                ("A", r#"<Property id="A" type="String" value="x"/>"#),
+                (
+                    "B",
+                    r#"<Property id="B" type="String">hello<![CDATA[ world]]></Property>"#
+                ),
+                (
+                    "C",
+                    r#"<Property id="C" type="String" value="attr">ignored text</Property>"#
+                ),
+            ]
+        );
+        assert_eq!(header.property("A"), Some("x"));
+        assert_eq!(header.property("B"), Some("hello world"));
+        assert_eq!(header.property("C"), Some("attr"));
+
+        let image = index.image.unwrap();
+        assert_eq!(image.attachments.len(), 1);
+        let attachment = image.attachments[0];
+        let (loc_start, loc_end) = attachment.location_span;
+        assert_eq!(&xml[loc_start..loc_end], "attachment:10:20");
+        assert_eq!((attachment.offset, attachment.size), (10, 20));
+        assert_eq!(image.insertion_point, xml.find("</Image>"));
+    }
+
+    #[test]
+    fn index_image_layout_errors() {
+        let reason = |xml: &str| parse_xml_with_index(xml).unwrap().1.image.err();
+        assert_eq!(
+            reason("<xisf/>").as_deref(),
+            Some("no <Image> element found")
+        );
+        assert_eq!(
+            reason(r#"<xisf><Image location="attachment:1:2"/><Image location="attachment:3:4"/></xisf>"#)
+                .as_deref(),
+            Some("found 2 <Image> elements; update_file supports exactly one")
+        );
+        assert_eq!(
+            reason(r#"<xisf><Image/><Thumbnail location="attachment:1:2"/></xisf>"#).as_deref(),
+            Some("the <Image> element has no attachment location")
+        );
+        assert_eq!(
+            reason(r#"<xisf><Image location="attachment:x:2"/></xisf>"#).as_deref(),
+            Some("malformed attachment location")
+        );
+        // A non-attachment location (e.g. inline data) is not an attachment at all.
+        assert_eq!(
+            reason(r#"<xisf><Image location="inline:base64"/></xisf>"#).as_deref(),
+            Some("the <Image> element has no attachment location")
+        );
+        // location= text inside a FITSKeyword attribute is not a location.
+        assert_eq!(
+            reason(r#"<xisf><Image><FITSKeyword name="N" value="" comment='location="attachment:1:2"'/></Image></xisf>"#)
+                .as_deref(),
+            Some("the <Image> element has no attachment location")
+        );
+        // A self-closing Image has nowhere to insert children.
+        let (_, index) =
+            parse_xml_with_index(r#"<xisf><Image location="attachment:1:2"/></xisf>"#).unwrap();
+        assert_eq!(index.image.unwrap().insertion_point, None);
+    }
+
+    #[test]
+    fn attr_value_span_scans_quotes_spacing_and_case() {
+        fn span(tag: &str) -> Option<&str> {
+            find_attr_value_span(tag.as_bytes(), b"location").map(|(s, e)| &tag[s..e])
+        }
+        assert_eq!(span(r#"<A location="x"/>"#), Some("x"));
+        assert_eq!(span("<A location='y'/>"), Some("y"));
+        assert_eq!(span("<A LOCATION = \"z\" />"), Some("z"));
+        assert_eq!(span("<A\tlocation\n=\n'w'/>"), Some("w"));
+        assert_eq!(span(r#"location="first""#), Some("first"));
+        // A longer name or a prefix glued to the name is a different attribute.
+        assert_eq!(span(r#"<A xlocation="no" location="yes"/>"#), Some("yes"));
+        assert_eq!(span(r#"<A location_x="no" location="yes"/>"#), Some("yes"));
+        assert_eq!(span(r#"<A name="a" location="yes"/>"#), Some("yes"));
+        // No `=`, no quote, or an unterminated quote means no value.
+        assert_eq!(span("<A location/>"), None);
+        assert_eq!(span("<A location=bare/>"), None);
+        assert_eq!(span(r#"<A location="open/>"#), None);
+        assert_eq!(span(r#"<A other="x"/>"#), None);
+        assert_eq!(span(""), None);
+        assert_eq!(span(r#"<A location="">"#), Some(""));
     }
 }
