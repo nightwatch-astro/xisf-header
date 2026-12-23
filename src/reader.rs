@@ -274,9 +274,15 @@ pub(crate) fn parse_xml_with_index(xml: &str) -> Result<(Header, XmlIndex)> {
             Event::Empty(e) => builder.empty_element(xml, &e, start, end)?,
             Event::Start(e) => builder.start_element(xml, &e, start, end)?,
             Event::Text(t) => {
-                builder.append_property_text(&t.xml_content(XmlVersion::Implicit1_0));
+                if let Some(value) = builder.property_text_target() {
+                    value.push_str(&t.xml_content(XmlVersion::Implicit1_0));
+                }
             }
-            Event::CData(c) => builder.append_property_text(&c),
+            Event::CData(c) => {
+                if let Some(value) = builder.property_text_target() {
+                    value.push_str(&c);
+                }
+            }
             Event::End(e) => builder.end_element(e.local_name().as_ref(), start, end),
             Event::Eof => break,
             _ => {}
@@ -352,13 +358,11 @@ impl IndexBuilder {
         Ok(())
     }
 
-    /// Child text (or CDATA) of an open `<Property>` that has no `value` attribute.
-    fn append_property_text(&mut self, text: &str) {
-        if let Some(open) = self.open_property.as_mut() {
-            if !open.has_value_attr {
-                open.prop.value.push_str(text);
-            }
-        }
+    /// Where child text (or CDATA) goes: the value of an open `<Property>` that has no `value`
+    /// attribute. `None` elsewhere, so callers decode text only when it is kept.
+    fn property_text_target(&mut self) -> Option<&mut String> {
+        let open = self.open_property.as_mut()?;
+        (!open.has_value_attr).then_some(&mut open.prop.value)
     }
 
     fn end_element(&mut self, tag: &str, start: usize, end: usize) {
