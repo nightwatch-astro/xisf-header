@@ -18,7 +18,7 @@ concurrency:
 jobs:
   release-please:
     name: Release PR / tag
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-please.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-please.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     permissions:
       contents: write
       pull-requests: write
@@ -52,7 +52,7 @@ jobs:
       # has (so re-runs and bootstrap releases stay green), checks that this job runs in environment
       # release, exchanges this workflow's OIDC identity for a short-lived token and runs cargo publish
       # --locked. The trusted publisher keeps naming this file and environment release.
-      - uses: sjors-agentic/ci-workflows/actions/publish-crates@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
+      - uses: sjors-agentic/ci-workflows/actions/publish-crates@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
         with:
           tag: ${{ needs.release-please.outputs.tag_name }}
           environment: release
