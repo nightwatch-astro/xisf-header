@@ -55,7 +55,7 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -143,7 +143,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -188,7 +188,7 @@ jobs:
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
 
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
         with:
           install: none
 
